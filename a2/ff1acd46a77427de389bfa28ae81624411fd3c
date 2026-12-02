@@ -1,0 +1,21 @@
+dounai/admin/style.css
+  s_368c5abaace843::t_cb096994b26eba 868-869
+server-java/src/main/java/io/github/cn3shy/dounai/core/PendingJob.java
+  s_368c5abaace843::t_a501b7f7043c4f 16,39-42,48-49,58-61,67-71,147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "a2ff1acd46a77427de389bfa28ae81624411fd3c",
+  "prompts": {},
+  "sessions": {
+    "s_368c5abaace843": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d325b68b-4a69-4ef3-a00c-6495a81420a1",
+        "model": "deepseek-pansofthk/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
