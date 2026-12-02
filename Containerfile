@@ -1,4 +1,4 @@
-# ChatShy 后端镜像（单端口 8088，只跑 API）
+# Dounai 后端镜像（单端口 8088，只跑 API）
 # 前端由同 Podman 网络里的 nginx 容器直接托管，见 podman-compose.yml。
 #
 # 构建：podman compose build
@@ -11,7 +11,7 @@ COPY server-java/pom.xml ./pom.xml
 RUN mvn -B -e -DskipTests dependency:go-offline
 COPY server-java/src ./src
 RUN mvn -B -e -DskipTests package
-# 产物 /build/target/chatshy-server.jar
+# 产物 /build/target/dounai-server.jar
 
 # ---------- 阶段 2：前端 ----------
 FROM docker.io/library/node:22-bookworm AS frontend-builder
@@ -32,7 +32,7 @@ RUN apt-get update \
 
 # 后端 jar：保持 /app/server-java/target/ 路径，工作目录 /app 下可由相对路径访问，
 # 同时匹配 WebConfig 从工作目录读 dounai/dist 的相对路径约定（仅作兜底，前端实际由 nginx 托管）。
-COPY --from=backend-builder /build/target/chatshy-server.jar /app/server-java/target/chatshy-server.jar
+COPY --from=backend-builder /build/target/dounai-server.jar /app/server-java/target/dounai-server.jar
 
 WORKDIR /app
 
@@ -42,4 +42,4 @@ EXPOSE 8088
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=5 \
   CMD curl -fsS http://127.0.0.1:8088/healthz || exit 1
 
-CMD ["bash", "-c", "exec java $JAVA_OPTS -jar server-java/target/chatshy-server.jar"]
+CMD ["bash", "-c", "exec java $JAVA_OPTS -jar server-java/target/dounai-server.jar"]

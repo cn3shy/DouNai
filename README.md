@@ -1,4 +1,4 @@
-# ChatShy · 人肉大模型网关
+# Dounai · 人肉大模型网关
 
 对外是一个 **OpenAI / Anthropic 双协议兼容** 的大模型 API；实际上每个请求都会实时推送到网页操作台，由你（人类）撰写回复，再按协议格式（含流式 SSE）原样返回给调用方。操作台本身也是个聊天窗口，不经过 API 就能直接收发消息。
 
@@ -28,7 +28,7 @@ docs/          设计文档与协议参考
 
 - **双协议兼容**：`POST /v1/chat/completions`（OpenAI）与 `POST /v1/messages`（Anthropic），流式/非流式均可；Cherry Studio、ChatBox、LobeChat、官方 SDK、Claude Code 等直接接入
 - **操作台**：SSE 实时推送新请求（≤1 秒）、桌面通知 + 提示音、倒计时、重复请求提示、Markdown 输入与代码高亮渲染、手机浏览器可用
-- **唯一全局 Key + 来源标记**：所有调用方共用一个 Key，用请求来源区分"谁在说话"；来源优先取调用方自报的身份头 `X-ChatShy-Caller`，没带则回落到 IP + User-Agent 识别出的客户端名
+- **唯一全局 Key + 来源标记**：所有调用方共用一个 Key，用请求来源区分"谁在说话"；来源优先取调用方自报的身份头 `X-Dounai-Caller`，没带则回落到 IP + User-Agent 识别出的客户端名
 - **请求监控**：操作台新增独立页面，分页查看所有请求的参数记录（完整请求 JSON、协议/模式、状态、来源、模型、转发厂商与回复内容），支持按状态/协议/关键词过滤，5 秒自动刷新
 - **删除会话**：悬停任意会话即可单条删除；进入「批量管理」可多选批量删除，消息与请求记录一并清除
 - **敏感词屏蔽**：豆奶公开入口的最新一条用户消息命中词库时直接不回复——不请求上游、不建会话、不消耗 token；词库和开关可在操作台设置页维护
@@ -46,7 +46,7 @@ docs/          设计文档与协议参考
 # 后端（需要 JDK 21）
 cd server-java
 mvn test                  # 单元 + 集成测试（自动启动 embedded PostgreSQL）
-mvn -DskipTests package   # 产物 target/chatshy-server.jar
+mvn -DskipTests package   # 产物 target/dounai-server.jar
 
 # 前端（需要 pnpm）
 pnpm -C dounai install
@@ -57,7 +57,7 @@ pnpm -C dounai dev        # http://localhost:5174，豆奶与操作台接口自�
 运行（必须在仓库根目录，才能找到 `dounai/dist` 与 `.env`）：
 
 ```bash
-java -jar server-java/target/chatshy-server.jar
+java -jar server-java/target/dounai-server.jar
 # 操作台 http://localhost:8088 ；豆奶 http://localhost:8099 ；操作台也可走 /admin
 ```
 
@@ -75,7 +75,7 @@ java -jar server-java/target/chatshy-server.jar
 
 > 删除会话时，若那条会话还有挂起中的请求，调用方会立刻收到超时错误。
 
-> 不同调用方的会话按来源指纹隔离。默认指纹是 IP + 客户端名：同一个人换网络会被当成新来源——这是为了不让两个人串到一条会话里。给每个调用方配 `X-ChatShy-Caller` 身份头可彻底解决，见 `docs/protocol.md`。
+> 不同调用方的会话按来源指纹隔离。默认指纹是 IP + 客户端名：同一个人换网络会被当成新来源——这是为了不让两个人串到一条会话里。给每个调用方配 `X-Dounai-Caller` 身份头可彻底解决，见 `docs/protocol.md`。
 
 ### 调用方接入
 
@@ -85,9 +85,9 @@ OpenAI 协议（Python SDK 示例）：
 
 ```python
 from openai import OpenAI
-client = OpenAI(base_url="https://你的域名/v1", api_key="sk-chatshy-...")
+client = OpenAI(base_url="https://你的域名/v1", api_key="sk-dounai-...")
 resp = client.chat.completions.create(
-    model="chatshy",  # 任意名称都会原样回显
+    model="dounai",  # 任意名称都会原样回显
     messages=[{"role": "user", "content": "在吗"}],
 )
 ```
@@ -98,7 +98,7 @@ Anthropic 协议（Claude Code 等）：
 
 ```bash
 export ANTHROPIC_BASE_URL="https://你的域名"   # 不要以 /v1 结尾
-export ANTHROPIC_API_KEY="sk-chatshy-..."      # 或 ANTHROPIC_AUTH_TOKEN
+export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 ```
 
 - 鉴权同时接受 `x-api-key` 与 `Authorization: Bearer`
@@ -125,29 +125,29 @@ export ANTHROPIC_API_KEY="sk-chatshy-..."      # 或 ANTHROPIC_AUTH_TOKEN
 - 自动转发失败（Key 错、限流、超时等）时请求留在待回复列表，显示失败原因，可随时人工接管
 - 上游 Key 明文存在 PostgreSQL，管理端接口只回显末四位；编辑时留空表示沿用旧 Key
 - ⚠️ 开启转发后，调用方的对话内容（含 system 提示词）会被发送到所配置的第三方厂商
-- Base URL 填到 `/chat/completions` 之前的那一段，误粘贴完整 endpoint 会自动纠正。不要把 Base URL 指回 ChatShy 自己（会造成递归转发）
+- Base URL 填到 `/chat/completions` 之前的那一段，误粘贴完整 endpoint 会自动纠正。不要把 Base URL 指回 Dounai 自己（会造成递归转发）
 
 ## 部署（本机 systemd）
 
 先准备 PostgreSQL（14+）：
 
 ```sql
-CREATE USER chatshy WITH PASSWORD '换成强密码';
-CREATE DATABASE chatshy OWNER chatshy;
+CREATE USER dounai WITH PASSWORD '换成强密码';
+CREATE DATABASE dounai OWNER dounai;
 ```
 
 在 `.env` 中填写：
 
 ```bash
-DB_URL=jdbc:postgresql://127.0.0.1:5432/chatshy
-DB_USER=chatshy
+DB_URL=jdbc:postgresql://127.0.0.1:5432/dounai
+DB_USER=dounai
 DB_PASSWORD=换成强密码
 ```
 
-- systemd 单元：`/etc/systemd/system/chatshy.service`（`WorkingDirectory=/home/ChatShy`）
+- systemd 单元：`/etc/systemd/system/dounai.service`（`WorkingDirectory=/home/Dounai`）
 - 构建：推送到 `main` 后由 GitHub Actions 自动构建，产物发布到 GitHub Release（`.github/workflows/build-release.yml`）；服务器只需 JRE 21，不需要 Maven/Node
-- 更新：首次把 `scripts/update.sh` 放到服务器（如 `/home/ChatShy/update.sh`）并 `chmod +x`；之后每次执行 `/home/ChatShy/update.sh` 拉取最新产物、备份并重启，`--rollback` 回滚到上一版。仅前端有变化时脚本不会重启服务
-- 启停：`systemctl restart chatshy`；日志：`journalctl -u chatshy -f`
+- 更新：首次把 `scripts/update.sh` 放到服务器（如 `/home/Dounai/update.sh`）并 `chmod +x`；之后每次执行 `/home/Dounai/update.sh` 拉取最新产物、备份并重启，`--rollback` 回滚到上一版。仅前端有变化时脚本不会重启服务
+- 启停：`systemctl restart dounai`；日志：`journalctl -u dounai -f`
 - `.env` 由 Spring Boot 启动时自动加载，完整变量见 `.env.example`
 - nginx 反代需保持 `proxy_buffering off`（SSE 流式），并转发真实 IP（`X-Forwarded-For` / `X-Real-IP`）
 
@@ -155,8 +155,8 @@ DB_PASSWORD=换成强密码
 
 Podman Compose 起三个容器，对外只开 80 端口、绑域名 `dounai.chat`：
 
-- `nginx`（自建镜像 `chatshy-nginx`）：托管前端 dist（豆奶 `/`、控制台 `/admin`）+ 反代后端 API
-- `chatshy`（自建镜像，JRE 21）：Spring Boot 单端口 8088，只跑 API（`/v1` 网关、`/admin/api` 操作台、`/api/chat` 豆奶同源接口、`/healthz`）
+- `nginx`（自建镜像 `dounai-nginx`）：托管前端 dist（豆奶 `/`、控制台 `/admin`）+ 反代后端 API
+- `dounai`（自建镜像，JRE 21）：Spring Boot 单端口 8088，只跑 API（`/v1` 网关、`/admin/api` 操作台、`/api/chat` 豆奶同源接口、`/healthz`）
 - `postgres`：PostgreSQL 16
 
 文件布局：
@@ -166,7 +166,7 @@ Containerfile              后端镜像：多阶段构建（maven 编译 jar →
 Containerfile.nginx        前端镜像：node 构建前端 → nginx 内嵌 dist
 .dockerignore              构建上下文排除依赖与本地产物
 container/nginx.conf       80 端口：前端 serve + API 反代，proxy_buffering off（SSE）
-podman-compose.yml         nginx + chatshy + postgres，数据落 ./data
+podman-compose.yml         nginx + dounai + postgres，数据落 ./data
 ```
 
 启动（需先把 `dounai.chat` 解析到本机）：
@@ -175,7 +175,7 @@ podman-compose.yml         nginx + chatshy + postgres，数据落 ./data
 cp .env.example .env        # 至少改 DB_PASSWORD 为强密码
 podman compose build        # 首次或代码变更后构建两个镜像
 podman compose up -d        # 启动
-podman logs -f chatshy      # 首次启动会打印随机生成的管理员密码 / 调用方 Key
+podman logs -f dounai      # 首次启动会打印随机生成的管理员密码 / 调用方 Key
 ```
 
 - 对外只有 80；域名 `dounai.chat` 下：`/` 是豆奶聊天页，`/admin` 是操作台，`/v1` 是 OpenAI/Anthropic 网关
@@ -189,10 +189,10 @@ podman logs -f chatshy      # 首次启动会打印随机生成的管理员密�
 停服务后执行一次性导入（目标库非空会拒绝，确认覆盖加 `--force`）：
 
 ```bash
-cd /home/ChatShy/server-java
+cd /home/Dounai/server-java
 mvn -Psqlite-import exec:java \
-  -Dexec.mainClass=io.github.cn3shy.chatshy.db.SqliteImporter \
-  -Dexec.args="--sqlite ../data/chatshy.db --pg-url jdbc:postgresql://127.0.0.1:5432/chatshy --pg-user chatshy --pg-password 换成强密码"
+  -Dexec.mainClass=io.github.cn3shy.dounai.db.SqliteImporter \
+  -Dexec.args="--sqlite ../data/dounai.db --pg-url jdbc:postgresql://127.0.0.1:5432/dounai --pg-user dounai --pg-password 换成强密码"
 ```
 
 导入会保留会话、消息、Job、设置（含管理员密码哈希 / 调用方 Key）与厂商配置。
@@ -201,10 +201,10 @@ mvn -Psqlite-import exec:java \
 
 ```bash
 # 备份
-pg_dump -U chatshy -h 127.0.0.1 -Fc chatshy > chatshy-$(date +%F).dump
+pg_dump -U dounai -h 127.0.0.1 -Fc dounai > dounai-$(date +%F).dump
 
 # 恢复（会覆盖现有数据）
-pg_restore -U chatshy -h 127.0.0.1 -d chatshy --clean --if-exists chatshy-2026-11-12.dump
+pg_restore -U dounai -h 127.0.0.1 -d dounai --clean --if-exists dounai-2026-11-12.dump
 ```
 
 旧 SQLite 文件建议在迁移完成后继续保留一段时间，作为回滚兜底。

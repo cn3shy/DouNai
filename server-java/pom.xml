@@ -11,11 +11,11 @@
     <relativePath/>
   </parent>
 
-  <groupId>io.github.cn3shy.chatshy</groupId>
-  <artifactId>chatshy-server</artifactId>
+  <groupId>io.github.cn3shy.dounai</groupId>
+  <artifactId>dounai-server</artifactId>
   <version>0.1.0</version>
-  <name>chatshy-server</name>
-  <description>ChatShy 人肉大模型网关（Spring Boot / JDK 21）</description>
+  <name>dounai-server</name>
+  <description>Dounai 人肉大模型网关（Spring Boot / JDK 21）</description>
 
   <properties>
     <java.version>21</java.version>
@@ -98,7 +98,7 @@
   </profiles>
 
   <build>
-    <finalName>chatshy-server</finalName>
+    <finalName>dounai-server</finalName>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>

@@ -45,7 +45,7 @@ jobs:
       - name: Package artifacts
         run: |
           mkdir -p dist
-          cp server-java/target/chatshy-server.jar dist/
+          cp server-java/target/dounai-server.jar dist/
           tar -czf dist/dounai-dist.tar.gz -C dounai/dist .
 
       - name: Publish release
@@ -54,7 +54,7 @@ jobs:
         run: |
           TAG="build-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" \
-            dist/chatshy-server.jar dist/dounai-dist.tar.gz \
+            dist/dounai-server.jar dist/dounai-dist.tar.gz \
             --title "$TAG" \
             --notes "commit: ${{ github.sha }}" \
             --latest

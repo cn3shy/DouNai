@@ -15,7 +15,7 @@ const tiles: Array<{ view: View; icon: string; label: string; desc: string }> = 
 <template>
   <div class="launchpad">
     <div class="launchpad-inner">
-      <h1 class="launchpad-title"><span class="logo-dot"></span>ChatShy 工作台</h1>
+      <h1 class="launchpad-title"><span class="logo-dot"></span>Dounai 工作台</h1>
       <div class="launchpad-grid">
         <button
           v-for="tile in tiles"

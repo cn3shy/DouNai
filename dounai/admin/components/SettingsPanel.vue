@@ -7,7 +7,7 @@ import type { ModelPrice } from '../types';
 import ModelPriceTable from './ModelPriceTable.vue';
 import ProviderSettings from './ProviderSettings.vue';
 const timeoutSec = ref(state.settings === null ? '180' : String(state.settings.defaultTimeoutMs / 1000));
-const modelName = ref(state.settings?.modelName ?? 'chatshy');
+const modelName = ref(state.settings?.modelName ?? 'dounai');
 const currentPassword = ref('');
 const newPassword = ref('');
 const basicMsg = ref('');
@@ -54,7 +54,7 @@ async function copyKey(): Promise<void> {
  */
 function configText(): string {
   const key = state.settings?.callerKey ?? '';
-  const model = state.settings?.modelName ?? 'chatshy';
+  const model = state.settings?.modelName ?? 'dounai';
   return `Base URL: ${window.location.origin}/v1\nAPI Key: ${key}\nModel: ${model}`;
 }
 
@@ -189,7 +189,7 @@ onMounted(() => void refreshPrices());
         </div>
         <p v-if="sensitiveMsg" class="note">{{ sensitiveMsg }}</p>
         <p class="note muted">
-          只作用于豆奶 <code>/api/chat</code>；通过 chatshy Key 接入的 OpenAI / Anthropic 协议不受影响。
+          只作用于豆奶 <code>/api/chat</code>；通过 dounai Key 接入的 OpenAI / Anthropic 协议不受影响。
           命中后不请求上游、不创建会话、不消耗 token。
         </p>
 

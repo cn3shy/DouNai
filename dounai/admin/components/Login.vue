@@ -17,7 +17,7 @@ async function submit(): Promise<void> {
 <template>
   <div class="login-wrap">
     <form class="login-card" @submit.prevent="submit">
-      <h1><span class="logo-dot"></span>ChatShy</h1>
+      <h1><span class="logo-dot"></span>Dounai</h1>
       <p class="sub">人肉大模型 · 操作台</p>
       <input v-model="password" type="password" placeholder="管理员密码" autofocus autocomplete="current-password" />
       <p v-if="state.loginError" class="err">{{ state.loginError }}</p>

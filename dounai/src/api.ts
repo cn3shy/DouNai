@@ -20,7 +20,7 @@ export async function streamChat(
   });
 
   // 服务端敏感词拦截：静默丢弃本轮回复
-  if (response.headers.get('X-ChatShy-Blocked') === '1') {
+  if (response.headers.get('X-Dounai-Blocked') === '1') {
     try {
       await response.body?.cancel();
     } catch {

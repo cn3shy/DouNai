@@ -1,5 +1,5 @@
-const KEY_DESKTOP = 'chatshy.notify.desktop';
-const KEY_SOUND = 'chatshy.notify.sound';
+const KEY_DESKTOP = 'dounai.notify.desktop';
+const KEY_SOUND = 'dounai.notify.sound';
 
 export function desktopEnabled(): boolean {
   return localStorage.getItem(KEY_DESKTOP) !== '0';
@@ -29,7 +29,7 @@ export async function requestDesktopPermission(): Promise<boolean> {
 export function notifyNewRequest(title: string, body: string): void {
   if (desktopEnabled() && 'Notification' in window && Notification.permission === 'granted') {
     try {
-      new Notification(title, { body, tag: 'chatshy-job' });
+      new Notification(title, { body, tag: 'dounai-job' });
     } catch {
       /* 某些环境（如手机浏览器）不支持直接构造 */
     }
@@ -57,5 +57,5 @@ function beep(): void {
 }
 
 export function updateTitleBadge(pending: number): void {
-  document.title = pending > 0 ? `(${pending}) ChatShy 操作台` : 'ChatShy 操作台';
+  document.title = pending > 0 ? `(${pending}) Dounai 操作台` : 'Dounai 操作台';
 }

@@ -44,7 +44,7 @@ async function exitApp(): Promise<void> {
   <div v-else class="workspace">
     <header v-if="showTopbar" class="topbar">
       <button class="topbar-home" title="返回工作台" @click="view = 'launchpad'">
-        <span class="logo-dot"></span>ChatShy
+        <span class="logo-dot"></span>Dounai
       </button>
       <div class="topbar-title">{{ title }}</div>
       <div class="topbar-actions">

@@ -392,7 +392,7 @@ async function handleEvent(data: { type?: string; threadId?: string; message?: s
     if (!(state.settings?.autoForwardEnabled ?? false)) {
       const t = state.threads.find((x) => x.id === data.threadId);
       notifyNewRequest(
-        'ChatShy · 新的待回复请求',
+        'Dounai · 新的待回复请求',
         t !== undefined
           ? `${t.sourceClient || '未知来源'}（${t.sourceIp}）：${t.lastMessage.slice(0, 60)}`
           : '有新的待回复请求',
@@ -401,7 +401,7 @@ async function handleEvent(data: { type?: string; threadId?: string; message?: s
   }
   if (data.type === 'job.forward_failed') {
     const message = data.message ?? '请求已留在待回复列表，请人工处理';
-    notifyNewRequest('ChatShy · 自动转发失败', message);
+    notifyNewRequest('Dounai · 自动转发失败', message);
     showForwardError(message);
   }
   if (state.selectedId !== null && data.threadId === state.selectedId) {
