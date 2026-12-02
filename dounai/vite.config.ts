@@ -7,8 +7,8 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
-      // 开发时豆奶接口与操作台接口都代理到 Spring Boot
-      '/api': 'http://localhost:8099',
+      // 开发时豆奶接口与操作台接口都代理到同一个 Spring Boot 进程
+      '/api': 'http://localhost:8088',
       '/admin/api': 'http://localhost:8088',
     },
   },

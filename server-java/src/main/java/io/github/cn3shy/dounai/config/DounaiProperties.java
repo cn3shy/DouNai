@@ -3,7 +3,7 @@ package io.github.cn3shy.dounai.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * 与 Node 版 .env 对齐的配置。空字符串表示"未设置"，由启动引导逻辑决定是否随机生成。
+ * 与 .env 对齐的配置。空字符串表示"未设置"，由启动引导逻辑决定是否随机生成。
  */
 @ConfigurationProperties(prefix = "dounai")
 public record DounaiProperties(
@@ -16,10 +16,8 @@ public record DounaiProperties(
         long typewriterTickMs,
         Page page) {
 
+    /** 豆奶聊天页站点：前端页面 + 同源 /api/chat。单进程单端口，不再有独立监听。 */
     public record Page(
-            boolean enabled,
-            int port,
-            String host,
             String caller,
             String systemPrompt,
             String upstreamBaseUrl) {

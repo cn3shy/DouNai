@@ -99,6 +99,17 @@
 
   <build>
     <finalName>dounai-server</finalName>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <!-- 前端构建产物一并打进 jar（classpath:dounai/dist/**），java -jar 即为完整全栈产物；
+           目录不存在时跳过，运行期会回落到工作目录下的 dounai/dist -->
+      <resource>
+        <directory>${project.basedir}/../dounai/dist</directory>
+        <targetPath>dounai/dist</targetPath>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>

@@ -6,35 +6,45 @@
 
 - 接口参考（全部 HTTP 端点、SSE 事件、错误格式）：`docs/protocol.md`
 
-## 运行形态
+## 运行形态：单进程全栈
 
-| 端口 | 站点 | 内容 |
-| --- | --- | --- |
-| `127.0.0.1:8088` | `ai.3shy.cn` | 操作台 + OpenAI / Anthropic 网关 |
-| `127.0.0.1:8099` | `dounai.3shy.cn` / `dounai.chat` | 豆奶聊天页 |
+一个 Spring Boot 进程、一个 jar、一个容器，没有 nginx：
+
+| 路径 | 内容 |
+| --- | --- |
+| `/` | 豆奶聊天页（`index.html`） |
+| `/admin` | 操作台（`admin.html`） |
+| `/v1/**` | OpenAI / Anthropic 协议网关 |
+| `/admin/api/**` | 操作台接口 |
+| `/api/chat`、`/api/config` | 豆奶页同源接口（服务端注入 Key 转发到网关） |
+| `/healthz` | 健康检查 |
 
 - 后端：Spring Boot 3.5 / JDK 21，代码在 `server-java/`
-- 前端：`dounai/` 是唯一的 Vite + Vue 3 + TypeScript 工程，一次构建产出**豆奶页**（`/`）与**操作台**（`/admin`）两个页面，依赖用 pnpm 管理
-- 操作台入口：`ai.3shy.cn`、`ai.3shy.cn/admin`、`dounai.chat/admin` 均可打开
-- PostgreSQL 存储（连接信息见 `.env.example` 的 `DB_URL` / `DB_USER` / `DB_PASSWORD`），启动时自动建表；旧 SQLite 数据可用一次性工具导入
+- 前端：`dounai/` 是唯一的 Vite + Vue 3 + TypeScript 工程，一次构建产出**豆奶页**与**操作台**两个页面，依赖 pnpm 管理
+- 前端产物 `dounai/dist` 在 `mvn package` 时一并打进 jar（`classpath:dounai/dist`）；工作目录下若存在 `dounai/dist` 则优先使用，前端单独更新不必重打包
+- TLS 由 Spring Boot 原生提供（PKCS12 keystore），不需要任何反向代理
+- PostgreSQL 存储，启动时自动建表
 
 ```
-server-java/   Spring Boot 后端
-dounai/        前端工程（豆奶页 src/ + 操作台 admin/）
-docs/          设计文档与协议参考
+Containerfile          全栈镜像：node 构建前端 → maven 编译 jar → JRE 21 运行层
+podman-compose.yml     dounai + postgres，数据落 ./data
+.env.example           环境变量说明
+dounai/                前端工程（豆奶页 src/ + 操作台 admin/）
+server-java/           Spring Boot 后端
+docs/                  设计文档与协议参考
 ```
 
 ## 功能
 
 - **双协议兼容**：`POST /v1/chat/completions`（OpenAI）与 `POST /v1/messages`（Anthropic），流式/非流式均可；Cherry Studio、ChatBox、LobeChat、官方 SDK、Claude Code 等直接接入
 - **操作台**：SSE 实时推送新请求（≤1 秒）、桌面通知 + 提示音、倒计时、重复请求提示、Markdown 输入与代码高亮渲染、手机浏览器可用
-- **唯一全局 Key + 来源标记**：所有调用方共用一个 Key，用请求来源区分"谁在说话"；来源优先取调用方自报的身份头 `X-Dounai-Caller`，没带则回落到 IP + User-Agent 识别出的客户端名
-- **请求监控**：操作台新增独立页面，分页查看所有请求的参数记录（完整请求 JSON、协议/模式、状态、来源、模型、转发厂商与回复内容），支持按状态/协议/关键词过滤，5 秒自动刷新
+- **唯一全局 Key + 来源标记**：所有调用方共用一个 Key，用请求来源区分"谁在说话"；来源优先取调用方自报的身份头 `X-Dounai-Caller`（旧名 `X-ChatShy-Caller` 仍兼容），没带则回落到 IP + User-Agent 识别出的客户端名
+- **请求监控**：操作台独立页面，分页查看所有请求的参数记录，支持按状态/协议/关键词过滤，5 秒自动刷新
 - **删除会话**：悬停任意会话即可单条删除；进入「批量管理」可多选批量删除，消息与请求记录一并清除
 - **敏感词屏蔽**：豆奶公开入口的最新一条用户消息命中词库时直接不回复——不请求上游、不建会话、不消耗 token；词库和开关可在操作台设置页维护
-- **流式打字机**：流式模式下人工回复按字素切片、逐帧下发，观感与真实大模型一致，总时长封顶约 9 秒；AI 转发的回复不走打字机，直接实时透传上游增量
-- **请求挂起 + 可配置超时**：默认 180 秒（全局设置项）；超时返回各协议标准错误体
-- **第三方 AI 转发**：可配置多个 OpenAI 兼容厂商（DeepSeek、通义千问、GLM、任意自定义端点）。对每个待回复请求可手动选择厂商「AI 回复」；侧边栏的「AI 自动转发」开关开启后服务端自动回复所有新请求——操作台关掉也继续生效。流式调用方收到上游实时增量；自动失败时请求留在待回复列表并标注原因
+- **流式打字机**：流式模式下人工回复按字素切片、逐帧下发；AI 转发的回复不走打字机，直接实时透传上游增量
+- **请求挂起 + 可配置超时**：默认 180 秒；超时返回各协议标准错误体
+- **第三方 AI 转发**：可配置多个 OpenAI 兼容厂商。对每个待回复请求可手动选择厂商「AI 回复」；「AI 自动转发」开关开启后服务端自动回复所有新请求——操作台关掉也继续生效
 - **会话归并**：多轮请求自动归并成一条会话线，按来源隔离；超时后补的回复只存档并标注"未送达"
 - **豆奶页面**：独立访客聊天页，Markdown 渲染、流式输出、历史会话存本地、思考过程折叠
 
@@ -43,29 +53,29 @@ docs/          设计文档与协议参考
 后端测试使用 embedded PostgreSQL（Zonky），无需本机安装 PostgreSQL 或 Docker；首次运行会下载 PostgreSQL 二进制。
 
 ```bash
+# 前端（需要 Node 22 + pnpm 12）
+pnpm -C dounai install
+pnpm -C dounai build      # 产物 dounai/dist/
+pnpm -C dounai dev        # http://localhost:5174，/api 与 /admin/api 自动代理到 8088
+
 # 后端（需要 JDK 21）
 cd server-java
 mvn test                  # 单元 + 集成测试（自动启动 embedded PostgreSQL）
-mvn -DskipTests package   # 产物 target/dounai-server.jar
-
-# 前端（需要 pnpm）
-pnpm -C dounai install
-pnpm -C dounai build      # 产物 dounai/dist/，由 Spring Boot 托管
-pnpm -C dounai dev        # http://localhost:5174，豆奶与操作台接口自动代理到后端
+mvn -DskipTests package   # 产物 target/dounai-server.jar，已包含上一步构建的前端
 ```
 
-运行（必须在仓库根目录，才能找到 `dounai/dist` 与 `.env`）：
+运行（在仓库根目录，可读到 `.env` 与 `dounai/dist`）：
 
 ```bash
 java -jar server-java/target/dounai-server.jar
-# 操作台 http://localhost:8088 ；豆奶 http://localhost:8099 ；操作台也可走 /admin
+# 豆奶 http://localhost:8088 ；操作台 http://localhost:8088/admin
 ```
 
 ## 使用
 
 ### 操作台
 
-打开 `http://localhost:8088`（或 `/admin`），用管理员密码登录：
+打开 `http://localhost:8088/admin`，用管理员密码登录：
 
 - 左侧：会话列表。未回复的置顶、红点、剩余秒数倒计时；每条显示请求来源（名字/客户端 + IP），悬停行首可删除
 - 右侧：对话视图 + 底部输入框（Enter 发送，Shift+Enter 换行，支持 Markdown）
@@ -75,7 +85,7 @@ java -jar server-java/target/dounai-server.jar
 
 > 删除会话时，若那条会话还有挂起中的请求，调用方会立刻收到超时错误。
 
-> 不同调用方的会话按来源指纹隔离。默认指纹是 IP + 客户端名：同一个人换网络会被当成新来源——这是为了不让两个人串到一条会话里。给每个调用方配 `X-Dounai-Caller` 身份头可彻底解决，见 `docs/protocol.md`。
+> 不同调用方的会话按来源指纹隔离。给每个调用方配 `X-Dounai-Caller` 身份头可彻底固定来源，见 `docs/protocol.md`。
 
 ### 调用方接入
 
@@ -92,8 +102,6 @@ resp = client.chat.completions.create(
 )
 ```
 
-Cherry Studio / ChatBox 等客户端：API 地址填 `https://你的域名/v1`，API Key 填全局 Key。
-
 Anthropic 协议（Claude Code 等）：
 
 ```bash
@@ -109,7 +117,7 @@ export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 
 ### AI 厂商转发（可选）
 
-在 ⚙ 设置 →「AI 厂商转发」里添加配置，每个配置包含名称、Base URL、模型名、API Key。只支持 OpenAI 兼容的 `/chat/completions` 接口：
+在 ⚙ 设置 →「AI 厂商转发」里添加配置：名称、Base URL、模型名、API Key。只支持 OpenAI 兼容的 `/chat/completions` 接口：
 
 | 厂商 | Base URL | 模型名示例 |
 |---|---|---|
@@ -125,89 +133,83 @@ export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 - 自动转发失败（Key 错、限流、超时等）时请求留在待回复列表，显示失败原因，可随时人工接管
 - 上游 Key 明文存在 PostgreSQL，管理端接口只回显末四位；编辑时留空表示沿用旧 Key
 - ⚠️ 开启转发后，调用方的对话内容（含 system 提示词）会被发送到所配置的第三方厂商
-- Base URL 填到 `/chat/completions` 之前的那一段，误粘贴完整 endpoint 会自动纠正。不要把 Base URL 指回 Dounai 自己（会造成递归转发）
+- Base URL 填到 `/chat/completions` 之前的那一段。不要把 Base URL 指回 Dounai 自己（会造成递归转发）
 
-## 部署（本机 systemd）
+## 部署（Podman Compose，唯一支持的部署方式）
 
-先准备 PostgreSQL（14+）：
+两个容器：`dounai`（全栈镜像）+ `postgres`。镜像由 GitHub Actions 在 `main` 分支自动构建并推到 `ghcr.io/cn3shy/dounai`，服务器只做拉取，不需要 Maven / Node。
 
-```sql
-CREATE USER dounai WITH PASSWORD '换成强密码';
-CREATE DATABASE dounai OWNER dounai;
-```
-
-在 `.env` 中填写：
+### 1. 准备
 
 ```bash
-DB_URL=jdbc:postgresql://127.0.0.1:5432/dounai
-DB_USER=dounai
-DB_PASSWORD=换成强密码
+git clone https://github.com/cn3shy/DouNai.git && cd DouNai
+cp .env.example .env        # 至少改 DB_PASSWORD；TLS 密码见下一步
+mkdir -p data/certs
 ```
 
-- systemd 单元：`/etc/systemd/system/dounai.service`（`WorkingDirectory=/home/Dounai`）
-- 构建：推送到 `main` 后由 GitHub Actions 自动构建，产物发布到 GitHub Release（`.github/workflows/build-release.yml`）；服务器只需 JRE 21，不需要 Maven/Node
-- 更新：首次把 `scripts/update.sh` 放到服务器（如 `/home/Dounai/update.sh`）并 `chmod +x`；之后每次执行 `/home/Dounai/update.sh` 拉取最新产物、备份并重启，`--rollback` 回滚到上一版。仅前端有变化时脚本不会重启服务
-- 启停：`systemctl restart dounai`；日志：`journalctl -u dounai -f`
-- `.env` 由 Spring Boot 启动时自动加载，完整变量见 `.env.example`
-- nginx 反代需保持 `proxy_buffering off`（SSE 流式），并转发真实 IP（`X-Forwarded-For` / `X-Real-IP`）
-
-## 部署（Podman + nginx，单域名 dounai.chat）
-
-Podman Compose 起三个容器，对外只开 80 端口、绑域名 `dounai.chat`：
-
-- `nginx`（自建镜像 `dounai-nginx`）：托管前端 dist（豆奶 `/`、控制台 `/admin`）+ 反代后端 API
-- `dounai`（自建镜像，JRE 21）：Spring Boot 单端口 8088，只跑 API（`/v1` 网关、`/admin/api` 操作台、`/api/chat` 豆奶同源接口、`/healthz`）
-- `postgres`：PostgreSQL 16
-
-文件布局：
-
-```
-Containerfile              后端镜像：多阶段构建（maven 编译 jar → JRE 21 运行层）
-Containerfile.nginx        前端镜像：node 构建前端 → nginx 内嵌 dist
-.dockerignore              构建上下文排除依赖与本地产物
-container/nginx.conf       80 端口：前端 serve + API 反代，proxy_buffering off（SSE）
-podman-compose.yml         nginx + dounai + postgres，数据落 ./data
-```
-
-启动（需先把 `dounai.chat` 解析到本机）：
+仓库是私有时，镜像也是私有的，服务器需要登录一次：
 
 ```bash
-cp .env.example .env        # 至少改 DB_PASSWORD 为强密码
-podman compose build        # 首次或代码变更后构建两个镜像
-podman compose up -d        # 启动
-podman logs -f dounai      # 首次启动会打印随机生成的管理员密码 / 调用方 Key
+echo "<GitHub PAT，需要 read:packages 权限>" | podman login ghcr.io -u <GitHub 用户名> --password-stdin
 ```
 
-- 对外只有 80；域名 `dounai.chat` 下：`/` 是豆奶聊天页，`/admin` 是操作台，`/v1` 是 OpenAI/Anthropic 网关
-- 后端只听容器内部 `127.0.0.1:8088`，不对宿主机发布，全部经 nginx
-- 豆奶独立监听已关闭（`DOUNAI_ENABLED=false`）；`/api/chat` 同源反代到后端，访客不感知端口
-- 数据不用 volume：PostgreSQL 数据落在仓库同目录 `./data/postgres`；升级镜像后 `podman compose up -d` 重建容器，数据不丢
-- 想加 TLS：在 `container/nginx.conf` 另起 443 server，证书用 volume 挂进 nginx 容器
+### 2. TLS 证书（Let's Encrypt + certbot）
 
-### 从旧 SQLite 迁移数据
-
-停服务后执行一次性导入（目标库非空会拒绝，确认覆盖加 `--force`）：
+Spring Boot 读的是 PKCS12，certbot 签发后打包一份：
 
 ```bash
-cd /home/Dounai/server-java
-mvn -Psqlite-import exec:java \
-  -Dexec.mainClass=io.github.cn3shy.dounai.db.SqliteImporter \
-  -Dexec.args="--sqlite ../data/dounai.db --pg-url jdbc:postgresql://127.0.0.1:5432/dounai --pg-user dounai --pg-password 换成强密码"
+sudo certbot certonly --webroot -w ./data/acme -d dounai.chat   # 首次签发；验证文件走容器的 80 明文口
+# 或用 standalone 模式（先 podman compose down 释放 80）
+openssl pkcs12 -export \
+  -in /etc/letsencrypt/live/dounai.chat/fullchain.pem \
+  -inkey /etc/letsencrypt/live/dounai.chat/privkey.pem \
+  -name dounai -out data/certs/keystore.p12
+chmod 644 data/certs/keystore.p12   # 容器内以非 root 运行时需要可读
 ```
 
-导入会保留会话、消息、Job、设置（含管理员密码哈希 / 调用方 Key）与厂商配置。
+把打包时输入的密码写进 `.env`：`SSL_KEY_STORE_PASSWORD=...`。
+
+续期自动化：在 `/etc/letsencrypt/renewal-hooks/deploy/` 放一个脚本，每次续期成功后重新打包并重启容器（Spring Boot 不会热加载 keystore）：
+
+```bash
+#!/usr/bin/env bash
+# /etc/letsencrypt/renewal-hooks/deploy/dounai-p12.sh
+cd /path/to/DouNai
+openssl pkcs12 -export -in /etc/letsencrypt/live/dounai.chat/fullchain.pem \
+  -inkey /etc/letsencrypt/live/dounai.chat/privkey.pem \
+  -name dounai -passout "pass:$(grep ^SSL_KEY_STORE_PASSWORD= .env | cut -d= -f2-)" \
+  -out data/certs/keystore.p12
+chmod 644 data/certs/keystore.p12
+podman restart dounai
+```
+
+ACME HTTP-01 验证走容器的 80 明文口（`/.well-known/acme-challenge/` 已放行）。用 webroot 模式时把 `./data/acme` 挂进容器 `/app/acme` 并在 compose 里加一行 `push` 配置，或直接用 `certbot renew` + 上面的 deploy hook。
+
+### 3. 启动 / 更新 / 回滚
+
+```bash
+podman compose up -d                      # 首次：拉镜像并启动
+podman logs -f dounai                     # 首次启动会打印随机生成的管理员密码 / 调用方 Key
+podman compose pull && podman compose up -d   # 更新到 main 最新构建
+```
+
+回滚：在 `.env` 里设 `DOUNAI_TAG=sha-<commit>`（每个构建都有这个标签），再 `podman compose up -d`。
+
+- 对外 80 → 容器 8088（明文：健康检查 / ACME / 308 跳转 HTTPS），443 → 容器 8443（HTTPS）
+- 数据落在仓库同目录 `./data/postgres`；升级镜像后 `podman compose up -d` 重建容器，数据不丢
+- 证书挂载：`./data/certs` → 容器 `/app/certs`（只读）
+- 本地构建镜像调试：`podman build -t ghcr.io/cn3shy/dounai:latest .`
+
+### 只跑 HTTP（内网 / 临时演示）
+
+`.env` 里设 `SSL_ENABLED=false`，并把 `podman-compose.yml` 的 `ports` 改成只留 `"80:8088"`、`environment.PORT` 改成 `8088`。TLS 关闭时明文连接器不挂，主端口直接服务。
 
 ## 备份
 
 ```bash
-# 备份
-pg_dump -U dounai -h 127.0.0.1 -Fc dounai > dounai-$(date +%F).dump
-
-# 恢复（会覆盖现有数据）
-pg_restore -U dounai -h 127.0.0.1 -d dounai --clean --if-exists dounai-2026-11-12.dump
+podman exec dounai-postgres pg_dump -U dounai -Fc dounai > dounai-$(date +%F).dump
+podman exec -i dounai-postgres pg_restore -U dounai -d dounai --clean --if-exists < dounai-2026-12-02.dump
 ```
-
-旧 SQLite 文件建议在迁移完成后继续保留一段时间，作为回滚兜底。
 
 ## 隐私说明
 

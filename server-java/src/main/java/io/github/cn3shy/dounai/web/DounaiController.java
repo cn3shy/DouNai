@@ -16,7 +16,6 @@ import java.util.concurrent.ExecutionException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.github.cn3shy.dounai.config.DounaiProperties;
+import io.github.cn3shy.dounai.config.DounaiServerPorts;
 import io.github.cn3shy.dounai.config.PersonaPrompt;
 import io.github.cn3shy.dounai.core.HttpUtil;
 import io.github.cn3shy.dounai.core.Json;
@@ -47,7 +47,7 @@ public class DounaiController {
     private final DounaiProperties properties;
     private final PersonaPrompt persona;
     private final SensitiveWordFilter sensitiveWords;
-    private final int serverPort;
+    private final int gatewayPort;
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NEVER)
@@ -55,12 +55,13 @@ public class DounaiController {
 
     public DounaiController(SettingsService settings, DounaiProperties properties,
                             PersonaPrompt persona, SensitiveWordFilter sensitiveWords,
-                            @Value("${server.port:8088}") int serverPort) {
+                            DounaiServerPorts ports) {
         this.settings = settings;
         this.properties = properties;
         this.persona = persona;
         this.sensitiveWords = sensitiveWords;
-        this.serverPort = serverPort;
+        // 自调用走明文口：TLS 开启时主端口是 HTTPS，本机回环没有可用证书
+        this.gatewayPort = ports.plainHttp();
     }
 
     @GetMapping("/api/config")
@@ -117,7 +118,7 @@ public class DounaiController {
 
         String baseUrl = properties.page().upstreamBaseUrl();
         if (baseUrl == null || baseUrl.isBlank()) {
-            baseUrl = "http://127.0.0.1:" + serverPort + "/v1";
+            baseUrl = "http://127.0.0.1:" + gatewayPort + "/v1";
         }
         String endpoint = buildEndpoint(baseUrl, "/chat/completions");
 

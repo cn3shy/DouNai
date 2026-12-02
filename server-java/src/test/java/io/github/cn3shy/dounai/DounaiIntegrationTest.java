@@ -53,7 +53,6 @@ class DounaiIntegrationTest {
         registry.add("spring.datasource.password", () -> "");
         registry.add("dounai.admin-password", () -> ADMIN_PASSWORD);
         registry.add("dounai.caller-key", () -> CALLER_KEY);
-        registry.add("dounai.page.enabled", () -> "false");
         registry.add("dounai.sse-ping-ms", () -> "80");
         registry.add("dounai.hub-ping-ms", () -> "150");
         registry.add("dounai.typewriter-tick-ms", () -> "1");

@@ -13,6 +13,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import io.github.cn3shy.dounai.MockUpstream;
 import io.github.cn3shy.dounai.TestDb;
 import io.github.cn3shy.dounai.config.DounaiProperties;
+import io.github.cn3shy.dounai.config.DounaiServerPorts;
 import io.github.cn3shy.dounai.config.PersonaPrompt;
 import io.github.cn3shy.dounai.core.Json;
 import io.github.cn3shy.dounai.core.SensitiveWordFilter;
@@ -249,13 +250,13 @@ class DounaiControllerTest {
 
     private static DounaiController controller(SettingsService settings, DounaiProperties properties) {
         return new DounaiController(settings, properties, new PersonaPrompt(properties),
-                new SensitiveWordFilter(settings), 8088);
+                new SensitiveWordFilter(settings), new DounaiServerPorts(8088, 0, false));
     }
 
     private static DounaiProperties properties(String upstreamBaseUrl, String systemPrompt) {
         return new DounaiProperties(
                 null, null, 60_000, "dounai",
                 15_000, 20_000, 1,
-                new DounaiProperties.Page(true, 8099, "127.0.0.1", "豆奶", systemPrompt, upstreamBaseUrl));
+                new DounaiProperties.Page("豆奶", systemPrompt, upstreamBaseUrl));
     }
 }

@@ -1,60 +1,54 @@
 package io.github.cn3shy.dounai.web;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 
-import org.springframework.http.HttpHeaders;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 
-import io.github.cn3shy.dounai.config.DounaiProperties;
-import jakarta.servlet.http.HttpServletRequest;
-
-/** 按端口分站点：8088 操作台首页，8099 豆奶首页；/admin 在两个端口都可打开操作台。 */
+/**
+ * 单端口全栈：同一个进程同时托管豆奶聊天页（/）与操作台（/admin）。
+ * 静态资源由 WebConfig 的资源处理器提供，这里只负责两个 HTML 入口（no-cache，发版即生效）。
+ */
 @Controller
 public class PageController {
-    private final DounaiProperties properties;
+    private static final MediaType HTML = new MediaType("text", "html", java.nio.charset.StandardCharsets.UTF_8);
+    private static final MediaType TEXT = new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8);
 
-    public PageController(DounaiProperties properties) {
-        this.properties = properties;
+    private final FrontendAssets assets;
+
+    public PageController(FrontendAssets assets) {
+        this.assets = assets;
     }
 
+    /** 豆奶聊天页。 */
     @GetMapping({"/", "/index.html"})
-    public ResponseEntity<?> index(HttpServletRequest request) {
-        DounaiProperties.Page page = properties.page();
-        boolean isPage = page != null && page.enabled() && request.getLocalPort() == page.port();
-        return serveIndex(isPage, isPage
-                ? "豆奶前端尚未构建：请先执行 pnpm -C dounai build"
-                : "操作台前端尚未构建：请先执行 pnpm -C dounai build");
+    public ResponseEntity<?> index() {
+        return serve("index.html", "豆奶前端尚未构建：请先执行 pnpm -C dounai build");
     }
 
-    /** 操作台页面：dounai.chat/admin 与 ai.3shy.cn/admin 共用同一个构建产物。 */
+    /** 操作台：/admin 与 /admin/ 都可以打开。 */
     @GetMapping({"/admin", "/admin/"})
     public ResponseEntity<?> admin() {
-        return serveIndex(false, "操作台前端尚未构建：请先执行 pnpm -C dounai build");
+        return serve("admin.html", "操作台前端尚未构建：请先执行 pnpm -C dounai build");
     }
 
-    private ResponseEntity<?> serveIndex(boolean isPage, String missingHint) {
-        Path index = Path.of(isPage ? "dounai/dist/index.html" : "dounai/dist/admin.html");
-        if (!Files.isRegularFile(index)) {
-            return ResponseEntity.status(503)
-                    .cacheControl(org.springframework.http.CacheControl.noStore())
-                    .contentType(new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8))
+    private ResponseEntity<?> serve(String file, String missingHint) {
+        Resource resource = assets.resolve(file);
+        if (resource == null) {
+            return ResponseEntity.status(503).cacheControl(CacheControl.noStore()).contentType(TEXT)
                     .body(missingHint);
         }
         try {
-            byte[] body = Files.readAllBytes(index);
             return ResponseEntity.ok()
-                    .cacheControl(org.springframework.http.CacheControl.noCache())
-                    .contentType(new MediaType("text", "html", java.nio.charset.StandardCharsets.UTF_8))
-                    .body(body);
+                    .cacheControl(CacheControl.noCache())
+                    .contentType(HTML)
+                    .body(resource.getContentAsByteArray());
         } catch (IOException e) {
-            return ResponseEntity.status(500)
-                    .cacheControl(org.springframework.http.CacheControl.noStore())
-                    .contentType(new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8))
+            return ResponseEntity.status(500).cacheControl(CacheControl.noStore()).contentType(TEXT)
                     .body("读取前端页面失败");
         }
     }

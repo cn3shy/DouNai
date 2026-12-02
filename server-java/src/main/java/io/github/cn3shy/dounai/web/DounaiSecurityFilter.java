@@ -5,13 +5,16 @@ import java.io.IOException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-import io.github.cn3shy.dounai.config.DounaiProperties;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-/** 豆奶站点（8099）的安全响应头；管理端（8088）不受影响。 */
+/**
+ * 豆奶聊天页的安全响应头（CSP / nosniff / referrer）。
+ * 单端口下只覆盖豆奶页面、它的静态资源和 /api；操作台（/admin）用了内联样式，
+ * `style-src 'self'` 会把它打坏，网关 /v1 与 /healthz 也不是给浏览器看的。
+ */
 @Component
 public class DounaiSecurityFilter extends OncePerRequestFilter {
     private static final String CSP = String.join("; ",
@@ -24,16 +27,11 @@ public class DounaiSecurityFilter extends OncePerRequestFilter {
             "form-action 'none'",
             "frame-ancestors 'none'");
 
-    private final DounaiProperties properties;
-
-    public DounaiSecurityFilter(DounaiProperties properties) {
-        this.properties = properties;
-    }
-
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        DounaiProperties.Page page = properties.page();
-        return page == null || !page.enabled() || request.getLocalPort() != page.port();
+        String path = request.getRequestURI();
+        return path.equals("/admin") || path.startsWith("/admin/")
+                || path.startsWith("/v1") || path.equals("/healthz");
     }
 
     @Override

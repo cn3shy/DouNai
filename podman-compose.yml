@@ -1,13 +1,17 @@
-# Dounai Podman Compose：nginx（前端+反代，80 对外）+ dounai 后端（8088）+ PostgreSQL
+# Dounai Podman Compose：dounai（全栈，一个容器）+ PostgreSQL
 #
 # 一键启动：podman compose up -d
 # 停止：    podman compose down
-# 重建镜像：podman compose build
-# 日志：    podman logs -f dounai-nginx
+# 日志：    podman logs -f dounai
+# 更新：    podman compose pull && podman compose up -d   （镜像由 GitHub Actions 构建并推到 ghcr.io）
 #
 # 部署前在当前目录建 .env（可从 .env.example 复制），至少设：
 #   DB_PASSWORD=换成强密码
+#   SSL_KEY_STORE_PASSWORD=换成强密码（TLS 开启时）
 # ADMIN_PASSWORD / CALLER_KEY 留空则首次启动随机生成并打印到日志，之后改设置请走操作台。
+#
+# TLS 证书：把 certbot 签发的证书打包成 PKCS12 放到 ./data/certs/keystore.p12（见 README），
+# 续期后执行 podman restart dounai 让新证书生效。
 
 services:
   postgres:
@@ -15,41 +19,45 @@ services:
     container_name: dounai-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: dounai
-      POSTGRES_USER: dounai
+      POSTGRES_DB: ${DB_NAME:-dounai}
+      POSTGRES_USER: ${DB_USER:-dounai}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
     # 不用 volume，数据落在同目录 ./data/postgres
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dounai -d dounai"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-dounai} -d ${DB_NAME:-dounai}"]
       interval: 5s
       timeout: 3s
       retries: 10
 
   dounai:
-    build:
-      context: .
-      dockerfile: Containerfile
-    image: dounai:latest
+    image: ghcr.io/cn3shy/dounai:${DOUNAI_TAG:-latest}
     container_name: dounai
     restart: unless-stopped
-    # 不对宿主机发布端口，仅在 Podman 网络内供 nginx 反代
-    expose:
-      - "8088"
+    ports:
+      - "80:8088"    # 明文：健康检查 / ACME 验证 / 308 跳转到 HTTPS
+      - "443:8443"   # HTTPS（SSL_ENABLED=false 时此口不监听，可删掉这一行）
     environment:
-      # 后端单端口 8088；监听 0.0.0.0 让同 Podman 网络的 nginx 能连进来（不对宿主机发布，靠 expose + 网络隔离）
+      # TLS 开启时主端口 8443 是 HTTPS；明文口 8088 见 application.yml 的 dounai.http-port
       HOST: 0.0.0.0
-      PORT: 8088
-      DOUNAI_ENABLED: "false"
-      DB_URL: jdbc:postgresql://postgres:5432/dounai
-      DB_USER: dounai
+      PORT: 8443
+      HTTP_PORT: 8088
+      SSL_ENABLED: ${SSL_ENABLED:-true}
+      SSL_KEY_STORE: ${SSL_KEY_STORE:-/app/certs/keystore.p12}
+      SSL_KEY_STORE_PASSWORD: ${SSL_KEY_STORE_PASSWORD:-}
+      SSL_KEY_STORE_TYPE: ${SSL_KEY_STORE_TYPE:-PKCS12}
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-dounai}
+      DB_USER: ${DB_USER:-dounai}
       DB_PASSWORD: ${DB_PASSWORD:-change-me}
       DB_POOL_SIZE: "10"
       DB_POOL_MIN_IDLE: "2"
       DEFAULT_TIMEOUT_MS: "180000"
       MODEL_NAME: dounai
-      JAVA_OPTS: ""
+      DOUNAI_PAGE_CALLER: 豆奶
+      JAVA_OPTS: ${JAVA_OPTS:-}
+    volumes:
+      - ./data/certs:/app/certs:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,22 +67,3 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-
-  nginx:
-    build:
-      context: .
-      dockerfile: Containerfile.nginx
-    image: dounai-nginx:latest
-    container_name: dounai-nginx
-    restart: unless-stopped
-    ports:
-      - "80:80"
-    depends_on:
-      dounai:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/healthz"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 10s

@@ -1,6 +1,5 @@
 package io.github.cn3shy.dounai.web;
 
-import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 
@@ -17,9 +16,11 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
     private final AdminAuthInterceptor adminAuthInterceptor;
+    private final FrontendAssets assets;
 
-    public WebConfig(AdminAuthInterceptor adminAuthInterceptor) {
+    public WebConfig(AdminAuthInterceptor adminAuthInterceptor, FrontendAssets assets) {
         this.adminAuthInterceptor = adminAuthInterceptor;
+        this.assets = assets;
     }
 
     @Bean
@@ -45,16 +46,12 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        // 先查工作目录 dounai/dist（可覆盖），再查打进 jar 的副本
         registry.addResourceHandler("/dounai-assets/**")
-                .addResourceLocations(fileLocation("dounai/dist/dounai-assets"))
+                .addResourceLocations(assets.filesystemLocation() + "dounai-assets/", assets.classpathLocation() + "dounai-assets/")
                 .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
         registry.addResourceHandler("/icon.jpg")
-                .addResourceLocations(fileLocation("dounai/dist"))
+                .addResourceLocations(assets.filesystemLocation(), assets.classpathLocation())
                 .setCacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic());
-    }
-
-    private static String fileLocation(String relative) {
-        String uri = Path.of(relative).toAbsolutePath().normalize().toUri().toString();
-        return uri.endsWith("/") ? uri : uri + "/";
     }
 }

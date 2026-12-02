@@ -1,110 +1,84 @@
 # Dounai · Spring Boot 后端
 
-Dounai 的 JDK 21 / Spring Boot 3.5 实现。与旧 Node 版功能对齐，并额外把**豆奶**站点并入同一个进程。Node 后端已从仓库移除，回滚副本在仓库外。
+JDK 21 / Spring Boot 3.5 实现。单进程全栈：同一个 jar 同时托管豆奶聊天页、操作台和 OpenAI / Anthropic 双协议网关，原生 TLS，不依赖任何反向代理。
 
-## 端口与站点
+## 端口
 
-| 端口 | 对外站点 | 内容 |
+| 场景 | `PORT` | `HTTP_PORT` |
 | --- | --- | --- |
-| `127.0.0.1:8088` | `ai.3shy.cn` | 操作台 + OpenAI / Anthropic 协议网关 |
-| `127.0.0.1:8099` | `dounai.3shy.cn` / `dounai.chat` | 豆奶聊天页 |
+| TLS 关闭（本地 / 内网） | 明文主端口，默认 `8088` | 忽略 |
+| TLS 开启（线上） | HTTPS 主端口，容器内 `8443` | 明文辅助口，容器内 `8088` |
 
-两个端口由同一个 Spring Boot 进程提供（额外挂载一个 Tomcat Connector），对 nginx 来说与原来的两个服务完全一致。
+明文辅助口只做四件事：`/healthz`、`/.well-known/acme-challenge/**`、其余请求 308 跳转到 HTTPS、以及豆奶页 `/api/chat` 对网关的进程内自调用（本机回环不跳转，避免自签证书问题）。相关代码：`config/PlainHttpConfig`、`config/DounaiServerPorts`、`web/HttpsRedirectFilter`。
 
 ## 技术栈
 
 - Java 21（虚拟线程）
-- Spring Boot 3.5.16 / Spring MVC
+- Spring Boot 3.5 / Spring MVC
 - PostgreSQL 14+（`postgresql` JDBC + HikariCP 连接池）
 - `java.net.http.HttpClient` 调用 OpenAI 兼容上游
-- BouncyCastle SCrypt（兼容 Node 版 `scrypt$N$r$p$salt$hash` 管理员密码）
-- JUnit 5 + Spring Boot Test（79 个用例，数据库使用 embedded PostgreSQL，无需 Docker）
+- BouncyCastle SCrypt（管理员密码哈希）
+- JUnit 5 + Spring Boot Test（embedded PostgreSQL，无需 Docker）
 
 ## 构建与测试
 
 ```bash
-cd server-java
-mvn test                 # 79 个 JUnit 用例；自动启动 embedded PostgreSQL
-mvn -DskipTests package  # 产物 target/dounai-server.jar
+pnpm -C ../dounai build       # 可选：先构建前端，mvn 会把它打进 jar
+mvn test                      # 全部用例；自动启动 embedded PostgreSQL
+mvn -DskipTests package       # 产物 target/dounai-server.jar
 ```
+
+`pom.xml` 把 `${project.basedir}/../dounai/dist` 作为额外资源目录打进 jar（`classpath:dounai/dist/**`）。运行期 `web/FrontendAssets` 优先读工作目录下的 `dounai/dist`（存在即覆盖，前端单独更新不必重打包），否则回落到 classpath 副本。
 
 ## 运行
 
-必须在仓库根目录 `/home/Dounai` 下运行，前端构建产物与 `.env` 都相对于工作目录：
-
 ```bash
-cd /home/Dounai
-java -Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC \
-  -jar server-java/target/dounai-server.jar
+java -jar target/dounai-server.jar
+# 豆奶  http://localhost:8088        （TLS 开启时 https://localhost:8443）
+# 操作台 http://localhost:8088/admin
+# 健康检查 GET /healthz（始终走明文口）
 ```
 
-- 操作台：<http://localhost:8088>
-- 豆奶：<http://localhost:8099>
-- 健康检查：`GET /healthz`
-- 豆奶模型信息：`GET /api/config`
+`.env` 放在工作目录下会被自动加载（`spring.config.import`），环境变量优先级更高。完整变量见仓库根目录 `.env.example`。
 
-## 配置
-
-与 Node 版共用同一份 `.env`（Spring Boot 启动时通过 `spring.config.import` 加载），关键变量：
+## 配置（`dounai.*`）
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `PORT` | `8088` | 网关/操作台端口 |
-| `HOST` | `0.0.0.0` | 监听地址（线上 `.env` 为 `127.0.0.1`） |
-| `DB_URL` | `jdbc:postgresql://127.0.0.1:5432/dounai` | PostgreSQL JDBC 地址 |
-| `DB_USER` | `dounai` | 数据库用户 |
-| `DB_PASSWORD` | 空 | 数据库密码 |
-| `DB_POOL_SIZE` | `10` | 连接池最大连接数 |
-| `DB_POOL_MIN_IDLE` | `2` | 连接池最小空闲 |
-| `NEW_THREAD_LIMIT` | `5` | 同一 IP 时间窗内最多新建会话数；`0` 关闭限流 |
-| `NEW_THREAD_WINDOW_MS` | `60000` | 限流时间窗（毫秒） |
-| `ADMIN_PASSWORD` | 随机生成并打印 | 仅用于首次播种 |
-| `CALLER_KEY` | 随机生成并打印 | 仅用于首次播种 |
+| `PORT` | `8088` | 主端口（TLS 开启时为 HTTPS） |
+| `HOST` | `0.0.0.0` | 监听地址 |
+| `SSL_ENABLED` | `false` | 原生 TLS 开关 |
+| `SSL_KEY_STORE` / `SSL_KEY_STORE_PASSWORD` / `SSL_KEY_STORE_TYPE` | — | PKCS12 keystore；TLS 开启时必填 |
+| `HTTP_PORT` | `0` | TLS 开启时的明文辅助口；0 = 不挂 |
+| `DB_URL` / `DB_USER` / `DB_PASSWORD` | — | PostgreSQL |
+| `DB_POOL_SIZE` / `DB_POOL_MIN_IDLE` | `10` / `2` | 连接池 |
+| `ADMIN_PASSWORD` | 随机生成并打印 | 仅首次播种 |
+| `CALLER_KEY` | 随机生成并打印 | 仅首次播种 |
 | `DEFAULT_TIMEOUT_MS` | `180000` | 挂起超时 |
 | `MODEL_NAME` | `dounai` | `/v1/models` 展示名 |
-| `DOUNAI_ENABLED` | `true` | 是否启动 8099 监听 |
-| `DOUNAI_PORT` | `8099` | 豆奶端口 |
-| `DOUNAI_HOST` | `127.0.0.1` | 豆奶监听地址 |
-| `DOUNAI_PAGE_CALLER` | `豆奶` | 操作台来源名 |
-| `DOUNAI_PAGE_SYSTEM_PROMPT` | 空 | 覆盖内置豆奶人设；留空使用打包默认人设 |
-| `DOUNAI_PAGE_UPSTREAM_BASE_URL` | `http://127.0.0.1:${PORT}/v1` | 豆奶转发的网关地址 |
+| `NEW_THREAD_LIMIT` / `NEW_THREAD_WINDOW_MS` | `5` / `60000` | 同 IP 新建会话限流；0 关闭 |
+| `SSE_PING_MS` / `HUB_PING_MS` / `TYPEWRITER_TICK_MS` | `15000` / `20000` / `25` | 流式节奏 |
+| `DOUNAI_PAGE_CALLER` | `豆奶` | 豆奶在操作台显示的来源名（`X-Dounai-Caller`） |
+| `DOUNAI_PAGE_SYSTEM_PROMPT` | 内置人设 | 覆盖 `resources/dounai/system-prompt.txt` |
+| `DOUNAI_PAGE_UPSTREAM_BASE_URL` | `http://127.0.0.1:<明文口>/v1` | 豆奶转发目标 |
+
+## 目录
+
+```
+config/      配置绑定、启动引导（Bootstrap）、明文连接器（PlainHttpConfig）
+core/        Job 队列、转发编排（Forwarder）、上游客户端（ProviderClient）、会话/用量存储
+db/          迁移与 SQLite 一次性导入工具
+protocol/    OpenAI / Anthropic 协议解析与渲染
+web/         控制器、鉴权、CORS、静态资源、安全头、HTTPS 跳转
+```
+
+## 豆奶人设
+
+人设只存在后端：`resources/dounai/system-prompt.txt`（或 `DOUNAI_PAGE_SYSTEM_PROMPT`）。`DounaiController` 在 `/api/chat` 里丢弃客户端传来的任何 system/developer 消息，把人设作为 system 消息注入后再转给网关；网关落库的 `request_json` 带着它，人工回复和 AI 自动转发两条路径都会原样带给上游厂商。前端只发 user/assistant 消息。
 
 ## 数据库
 
-- PostgreSQL schema（`schema_version=2`）：时间戳统一 `BIGINT`，会话/消息/厂商用 `seq BIGSERIAL` 做稳定排序；`jobs.created_at` 有索引供请求监控分页。
-- 启动时自动建表；旧 SQLite 数据用一次性工具导入：
-
-```bash
-mvn -Psqlite-import exec:java \
-  -Dexec.mainClass=io.github.cn3shy.dounai.db.SqliteImporter \
-  -Dexec.args="--sqlite ../data/dounai.db --pg-url jdbc:postgresql://127.0.0.1:5432/dounai --pg-user dounai --pg-password 密码"
-```
-
-- 目标库非空默认拒绝，确认覆盖加 `--force`；管理员密码哈希、调用方 Key、会话/消息/Job、厂商配置全部保留。
-- 启动时把遗留 `pending` Job 标记为 `dropped`（重启语义一致）。
-- 敏感词词库与开关存放在 `settings` 表（`sensitive_words` / `sensitive_filter_enabled`），操作台设置页可改，最多 5 秒生效。
-
-## 前端静态资源
-
-- 操作台与豆奶共用 `dounai/dist`（`pnpm -C dounai build`）：操作台 `/admin`，豆奶资源路径 `/dounai-assets/**`
-- 豆奶页面带 CSP / nosniff / referrer 安全头；`/api/chat` 只允许同源调用，不开放 CORS。
-
-## systemd
-
-```ini
-[Service]
-WorkingDirectory=/home/Dounai
-ExecStart=/usr/bin/java -Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC \
-  -jar /home/Dounai/server-java/target/dounai-server.jar
-Restart=always
-RestartSec=3
-```
-
-`dounai.service` 已并入 `dounai.service`，不再单独运行。
-
-## 回滚
-
-Node 版源码、旧豆奶目录、旧 systemd 单元与数据库迁移前的备份均保留在仓库外：
-
-- 回滚目录：`/root/dounai-java-rollback-2026-11-12/`（`node-backend/`、`dounai-node/`、旧 DB 备份、systemd 单元）
-- 数据库：`/home/Dounai/data/dounai.db.before-java-2026-11-12`
+- 启动时自动建表（`db/Migrations`）；时间戳统一 `BIGINT`，`seq BIGSERIAL` 稳定排序
+- 启动时把遗留 `pending` Job 标记为 `dropped`（重启语义一致）
+- 敏感词词库与开关存放在 `settings` 表，操作台设置页可改，最多 5 秒生效
+- 旧 SQLite 数据用一次性工具导入：`mvn -Psqlite-import exec:java -Dexec.mainClass=io.github.cn3shy.dounai.db.SqliteImporter -Dexec.args="--sqlite <db> --pg-url <url> --pg-user <user> --pg-password <pwd>"`
