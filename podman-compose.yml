@@ -3,7 +3,7 @@
 # 一键启动：podman compose up -d
 # 停止：    podman compose down
 # 日志：    podman logs -f dounai
-# 更新：    podman compose pull && podman compose up -d   （镜像由 GitHub Actions 构建并推到 Docker Hub）
+# 更新：    podman compose pull && podman compose up -d   （先在 GitHub Actions 手动运行 image workflow）
 #
 # 部署前在当前目录建 .env（可从 .env.example 复制），至少设：
 #   DB_PASSWORD=换成强密码

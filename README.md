@@ -138,7 +138,12 @@ export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 
 ## 部署（Podman Compose，唯一支持的部署方式）
 
-两个容器：`dounai`（全栈镜像）+ `postgres`。镜像由 GitHub Actions 在 `main` 分支自动构建并推到 Docker Hub（`docker.io/cn3shy/dounai`），服务器只做拉取，不需要 Maven / Node。
+两个容器：`dounai`（全栈镜像）+ `postgres`。镜像推到 Docker Hub（`docker.io/cn3shy/dounai`），服务器只做拉取，不需要 Maven / Node。
+
+仓库有两个 workflow，职责分开：
+
+- **ci**：`push main` / PR 自动跑测试（前端构建 + JUnit），不产镜像
+- **image**：只能手动触发。Actions 页面左侧选 `image` → `Run workflow` → 选 `main` 分支运行，构建并推送镜像
 
 CI 需要仓库 Secrets：`DOCKERHUB_USERNAME`（Docker Hub 用户名）和 `DOCKERHUB_TOKEN`（Access Token，权限 Read & Write）。用户名不是 `cn3shy` 时，除了改这两处 Secrets，还要在服务器 `.env` 里设 `DOUNAI_IMAGE=docker.io/<你的用户名>/dounai`。
 
@@ -192,13 +197,24 @@ ACME HTTP-01 验证走容器的 80 明文口（`/.well-known/acme-challenge/` �
 
 ### 3. 启动 / 更新 / 回滚
 
+首次部署前，先在 GitHub Actions 里手动运行一次 `image` workflow，Docker Hub 上才会有 `latest`。
+
 ```bash
 podman compose up -d                      # 首次：拉镜像并启动
 podman logs -f dounai                     # 首次启动会打印随机生成的管理员密码 / 调用方 Key
-podman compose pull && podman compose up -d   # 更新到 main 最新构建
 ```
 
-回滚：在 `.env` 里设 `DOUNAI_TAG=sha-<commit>`（每个构建都有这个标签），再 `podman compose up -d`。
+更新流程：
+
+1. 代码 push 到 `main`，等 `ci` 跑绿
+2. 去 Actions → `image` → `Run workflow`（分支选 `main`），等构建完成
+3. 服务器执行：
+
+```bash
+podman compose pull && podman compose up -d
+```
+
+回滚：在 `.env` 里设 `DOUNAI_TAG=sha-<commit>`（每次手动构建都带这个标签），再 `podman compose up -d`。
 
 - 对外 80 → 容器 8088（明文：健康检查 / ACME / 308 跳转 HTTPS），443 → 容器 8443（HTTPS）
 - 数据落在仓库同目录 `./data/postgres`；升级镜像后 `podman compose up -d` 重建容器，数据不丢
