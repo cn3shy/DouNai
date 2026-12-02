@@ -16,11 +16,22 @@ public record DounaiProperties(
         long typewriterTickMs,
         Page page) {
 
-    /** 豆奶聊天页站点：前端页面 + 同源 /api/chat。单进程单端口，不再有独立监听。 */
+    /**
+     * 豆奶聊天页站点：前端页面 + 同源 /api/chat。单进程单端口，不再有独立监听。
+     * timeoutMs 是豆奶请求的挂起上限：访客不该等 3 分钟，取它与全局默认值的较小者。
+     */
     public record Page(
             String caller,
             String systemPrompt,
-            String upstreamBaseUrl) {
+            String upstreamBaseUrl,
+            long timeoutMs) {
+
+        public static final long DEFAULT_TIMEOUT_MS = 90_000;
+
+        public long effectiveTimeoutMs(long globalDefaultMs) {
+            long own = timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
+            return globalDefaultMs > 0 ? Math.min(own, globalDefaultMs) : own;
+        }
     }
 
     public String adminPasswordOrNull() {

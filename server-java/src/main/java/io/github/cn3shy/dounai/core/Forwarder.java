@@ -108,6 +108,7 @@ public class Forwarder {
             String message = "自动转发的厂商配置不存在，请在控制台重新选择";
             recordForwardError(job, null, message);
             hub.broadcast(HubEvent.forwardFailed(job.id(), job.threadId(), message));
+            failFastIfPage(job, message, Source.AUTO);
             return;
         }
         autoForwardExecutor.submit(() -> {
@@ -170,6 +171,7 @@ public class Forwarder {
             }
             String message = e.getMessage() == null ? "转发失败：未知错误" : e.getMessage();
             recordForwardError(job, provider, message);
+            if (failFastIfPage(job, message, source)) return ForwardResult.upstreamError(provider.name(), message);
             if (job.hasStreamed()) job.failStream();
             if (source == Source.AUTO) {
                 String shortMessage = message.length() <= 200 ? message : message.substring(0, 200) + "…";
@@ -182,6 +184,7 @@ public class Forwarder {
             }
             String message = "转发失败：未知错误";
             recordForwardError(job, provider, message);
+            if (failFastIfPage(job, message, source)) return ForwardResult.upstreamError(provider.name(), message);
             if (job.hasStreamed()) job.failStream();
             if (source == Source.AUTO) {
                 hub.broadcast(HubEvent.forwardFailed(job.id(), job.threadId(), message));
@@ -190,6 +193,14 @@ public class Forwarder {
         } finally {
             inFlight.remove(job.id());
         }
+    }
+
+    /**
+     * 豆奶聊天页来的请求不等人工：自动转发失败就直接把 Job 结束掉，访客立刻看到失败原因。
+     * 其他调用方保持原语义（留在待回复列表等人接管）。返回 true 表示已经结束 Job。
+     */
+    private boolean failFastIfPage(PendingJob job, String message, Source source) {
+        return source == Source.AUTO && job.pageOrigin() && queue.fail(job.id(), message);
     }
 
     /** 从 jobs.request_json 还原调用方原始请求（比 thread 历史更准确）。 */

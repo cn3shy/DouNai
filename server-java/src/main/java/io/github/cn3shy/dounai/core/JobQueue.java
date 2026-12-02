@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import io.github.cn3shy.dounai.core.PendingJob.Cancelled;
+import io.github.cn3shy.dounai.core.PendingJob.Failed;
 import io.github.cn3shy.dounai.core.PendingJob.Outcome;
 import io.github.cn3shy.dounai.core.PendingJob.Replied;
 import io.github.cn3shy.dounai.core.PendingJob.Superseded;
@@ -41,6 +42,12 @@ public class JobQueue {
 
     public synchronized PendingJob create(String threadId, String protocol, String mode,
                                           String requestJson, long timeoutMs) {
+        return create(threadId, protocol, mode, requestJson, timeoutMs, false);
+    }
+
+    /** pageOrigin：来自豆奶聊天页，自动转发失败时由 Forwarder 直接结束 Job 回错，不留给人工。 */
+    public synchronized PendingJob create(String threadId, String protocol, String mode,
+                                          String requestJson, long timeoutMs, boolean pageOrigin) {
         long now = System.currentTimeMillis();
         String id = UUID.randomUUID().toString();
         long deadlineAt = now + timeoutMs;
@@ -57,7 +64,7 @@ public class JobQueue {
                 VALUES (?, ?, ?, ?, 'pending', ?, NULL, ?, ?, NULL)
                 """, id, threadId, protocol, mode, requestJson, deadlineAt, now);
 
-        PendingJob job = new PendingJob(id, threadId, protocol, mode, deadlineAt);
+        PendingJob job = new PendingJob(id, threadId, protocol, mode, deadlineAt, pageOrigin);
         jobs.put(id, job);
         job.timer = scheduler.schedule(() -> finish(job, new Timeout(), null),
                 Math.max(1, timeoutMs), TimeUnit.MILLISECONDS);
@@ -92,6 +99,14 @@ public class JobQueue {
         PendingJob job = jobs.get(jobId);
         if (job == null || !"pending".equals(job.status())) return false;
         finish(job, new Cancelled(), null);
+        return true;
+    }
+
+    /** 转发失败且调用方不等人：立刻以 Failed 结束，把原因带给调用方。 */
+    public synchronized boolean fail(String jobId, String message) {
+        PendingJob job = jobs.get(jobId);
+        if (job == null || !"pending".equals(job.status())) return false;
+        finish(job, new Failed(message), null);
         return true;
     }
 
@@ -132,6 +147,7 @@ public class JobQueue {
             case Timeout t -> "timeout";
             case Cancelled c -> "cancelled";
             case Superseded s -> "superseded";
+            case Failed f -> "failed";
         };
 
         try {
@@ -141,6 +157,8 @@ public class JobQueue {
                         + tokenColumns(replied.token()) + " WHERE id = ?",
                         repliedTokenArgs(replied.token(), via, job.id(), replied.content(),
                                 System.currentTimeMillis()));
+            } else if (outcome instanceof Failed failed) {
+                jdbc.update("UPDATE jobs SET status = 'failed' WHERE id = ?", job.id());
             } else {
                 jdbc.update("UPDATE jobs SET status = ? WHERE id = ?", job.status(), job.id());
             }

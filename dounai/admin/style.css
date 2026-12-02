@@ -865,7 +865,8 @@ code {
   color: var(--ok);
 }
 
-.st-timeout {
+.st-timeout,
+.st-failed {
   color: var(--danger);
 }
 

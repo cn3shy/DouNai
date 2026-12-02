@@ -13,11 +13,13 @@ import org.springframework.stereotype.Service;
 
 import io.github.cn3shy.dounai.config.DounaiProperties;
 import io.github.cn3shy.dounai.core.PendingJob.Cancelled;
+import io.github.cn3shy.dounai.core.PendingJob.Failed;
 import io.github.cn3shy.dounai.core.PendingJob.Outcome;
 import io.github.cn3shy.dounai.core.PendingJob.Replied;
 import io.github.cn3shy.dounai.core.PendingJob.StreamSink;
 import io.github.cn3shy.dounai.core.PendingJob.Superseded;
 import io.github.cn3shy.dounai.core.PendingJob.Timeout;
+import io.github.cn3shy.dounai.protocol.OpenAiProtocol;
 import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -40,6 +42,11 @@ public class StreamService {
         default String failure() {
             return error();
         }
+
+        /** 带原因的失败帧（转发失败时把上游原因透给调用方）；默认忽略原因。 */
+        default String failure(String message) {
+            return failure();
+        }
     }
 
     private final JobQueue queue;
@@ -60,11 +67,22 @@ public class StreamService {
     public void serveNonStream(HttpServletResponse response, PendingJob job,
                                java.util.function.Function<String, Object> successBody,
                                Object timeoutBody, int timeoutStatus, java.util.function.Consumer<String> onDelivered) {
+        serveNonStream(response, job, successBody, timeoutBody, timeoutStatus, null, onDelivered);
+    }
+
+    /** 多一个 failureBody：Job 以 Failed 结束（转发失败、调用方不等人）时以 502 返回。 */
+    public void serveNonStream(HttpServletResponse response, PendingJob job,
+                               java.util.function.Function<String, Object> successBody,
+                               Object timeoutBody, int timeoutStatus, Object failureBody,
+                               java.util.function.Consumer<String> onDelivered) {
         Outcome outcome = job.await();
         try {
             if (outcome instanceof Replied replied) {
                 onDelivered.accept(replied.content());
                 HttpUtil.writeJson(response, 200, successBody.apply(replied.content()));
+            } else if (outcome instanceof Failed failed) {
+                HttpUtil.writeJson(response, 502, failureBody != null
+                        ? failureBody : OpenAiProtocol.upstreamFailure());
             } else if (outcome instanceof Timeout || outcome instanceof Superseded) {
                 HttpUtil.writeJson(response, timeoutStatus, timeoutBody);
             }
@@ -139,6 +157,9 @@ public class StreamService {
                 } else {
                     typeOut(connection, renderer, replied.content(), openSent);
                 }
+            } else if (outcome instanceof Failed failed) {
+                if (openSent.compareAndSet(false, true)) connection.send(renderer.open());
+                connection.send(renderer.failure(failed.message()));
             } else if (outcome instanceof Timeout || outcome instanceof Superseded) {
                 connection.send(renderer.error());
             }

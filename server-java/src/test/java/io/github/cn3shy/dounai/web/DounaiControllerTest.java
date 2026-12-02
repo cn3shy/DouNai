@@ -257,6 +257,6 @@ class DounaiControllerTest {
         return new DounaiProperties(
                 null, null, 60_000, "dounai",
                 15_000, 20_000, 1,
-                new DounaiProperties.Page("豆奶", systemPrompt, upstreamBaseUrl));
+                new DounaiProperties.Page("豆奶", systemPrompt, upstreamBaseUrl, 0));
     }
 }

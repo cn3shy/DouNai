@@ -254,6 +254,12 @@ public final class OpenAiProtocol {
         return error("The upstream model failed while generating a response.", "server_error", "upstream_error");
     }
 
+    /** 带上游原因的失败（转发失败且调用方不等人时，把原因透出去）。 */
+    public static Map<String, Object> upstreamFailure(String message) {
+        return error(message == null || message.isBlank()
+                ? "The upstream model failed while generating a response." : message, "server_error", "upstream_error");
+    }
+
     public static Map<String, Object> blacklisted() {
         return error("该会话已被拉黑，无法继续发送消息", "invalid_request_error", "thread_blacklisted");
     }

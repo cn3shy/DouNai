@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.github.cn3shy.dounai.config.DounaiProperties;
 import io.github.cn3shy.dounai.core.Forwarder;
 import io.github.cn3shy.dounai.core.HttpUtil;
 import io.github.cn3shy.dounai.core.JobQueue;
@@ -30,14 +31,16 @@ import jakarta.servlet.http.HttpServletResponse;
 @RestController
 public class OpenAiController {
     private final SettingsService settings;
+    private final DounaiProperties properties;
     private final ThreadStore threads;
     private final JobQueue queue;
     private final StreamService streams;
     private final Forwarder forwarder;
 
-    public OpenAiController(SettingsService settings, ThreadStore threads, JobQueue queue,
+    public OpenAiController(SettingsService settings, DounaiProperties properties, ThreadStore threads, JobQueue queue,
                             StreamService streams, Forwarder forwarder) {
         this.settings = settings;
+        this.properties = properties;
         this.threads = threads;
         this.queue = queue;
         this.streams = streams;
@@ -77,8 +80,13 @@ public class OpenAiController {
         }
 
         String requestJson = body == null || body.isNull() ? "{}" : body.toString();
+        // 豆奶页来的请求：挂起上限更短，自动转发失败立刻回错
+        boolean pageOrigin = "1".equals(request.getHeader(DounaiController.PAGE_HEADER));
+        long timeoutMs = pageOrigin && properties.page() != null
+                ? properties.page().effectiveTimeoutMs(settings.getDefaultTimeoutMs())
+                : settings.getDefaultTimeoutMs();
         PendingJob job = queue.create(resolved.thread().id(), ProtocolTypes.OPENAI,
-                value.stream() ? "stream" : "non_stream", requestJson, settings.getDefaultTimeoutMs());
+                value.stream() ? "stream" : "non_stream", requestJson, timeoutMs, pageOrigin);
         threads.linkLatestUserMessageToJob(resolved.thread().id(), job.id());
 
         String id = OpenAiProtocol.newCompletionId();
@@ -125,6 +133,11 @@ public class OpenAiController {
                 public String failure() {
                     return OpenAiProtocol.sseFrame(OpenAiProtocol.upstreamFailure());
                 }
+
+                @Override
+                public String failure(String message) {
+                    return OpenAiProtocol.sseFrame(OpenAiProtocol.upstreamFailure(message));
+                }
             };
             streams.serveStream(response, job, renderer, onDelivered,
                     () -> forwarder.maybeAutoForward(job, value.prompt()));
@@ -136,7 +149,7 @@ public class OpenAiController {
                         OpenAiProtocol.renderCompletion(new OpenAiProtocol.CompletionParams(
                                 id, created, model, content, promptTokens,
                                 ProtocolTypes.estimateTokens(content), false)),
-                OpenAiProtocol.timeout(), 504, onDelivered);
+                OpenAiProtocol.timeout(), 504, OpenAiProtocol.upstreamFailure(), onDelivered);
     }
 
     @GetMapping("/v1/models")

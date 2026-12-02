@@ -94,6 +94,22 @@ class JobQueueTest {
     }
 
     @Test
+    void failEndsJobWithReasonForImpatientCallers() {
+        String threadId = threadId("u");
+        PendingJob job = queue.create(threadId, "openai", "stream", "{}", 60_000, true);
+        assertThat(job.pageOrigin()).isTrue();
+
+        assertThat(queue.fail(job.id(), "上游返回 400")).isTrue();
+
+        assertThat(job.await()).isEqualTo(new PendingJob.Failed("上游返回 400"));
+        assertThat(jobStatus(job.id())).isEqualTo("failed");
+        assertThat(eventTypes()).containsExactly("job.created", "job.failed");
+        // 已结束的 Job 不能再 fail / reply
+        assertThat(queue.fail(job.id(), "again")).isFalse();
+        assertThat(queue.reply(job.id(), "late", "test")).isFalse();
+    }
+
+    @Test
     void ignoreLooksLikeTimeout() {
         String threadId = threadId("u");
         PendingJob job = queue.create(threadId, "anthropic", "non_stream", "{}", 60_000);

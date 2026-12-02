@@ -6,6 +6,9 @@ export interface StreamHandlers {
 
 export type StreamResult = 'ok' | 'blocked';
 
+/** 服务端在 SSE 流里明确给出的失败原因（超时、自动转发失败等），区别于网络层错误。 */
+export class StreamError extends Error {}
+
 /** 同源 /api/chat，服务端已固定上游与 Key；这里只负责解析 SSE。 */
 export async function streamChat(
   messages: PayloadMessage[],
@@ -61,11 +64,17 @@ export async function streamChat(
 
       let data: {
         choices?: Array<{ delta?: Record<string, unknown>; message?: Record<string, unknown> }>;
+        error?: { message?: string };
       };
       try {
         data = JSON.parse(payload) as typeof data;
       } catch {
         continue;
+      }
+      // 网关在流里回的错误帧（超时 / 自动转发失败）：带着服务端原因直接抛出
+      const serverError = data.error?.message;
+      if (typeof serverError === 'string' && serverError !== '') {
+        throw new StreamError(serverError);
       }
       const choice = data.choices?.[0];
       const delta = choice?.delta ?? choice?.message ?? {};

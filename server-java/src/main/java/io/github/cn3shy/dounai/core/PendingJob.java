@@ -13,7 +13,7 @@ public final class PendingJob {
         void fail();
     }
 
-    public sealed interface Outcome permits Replied, Timeout, Cancelled, Superseded {
+    public sealed interface Outcome permits Replied, Timeout, Cancelled, Superseded, Failed {
     }
 
     /** token 用量记录：jobs 表用量列的载体。null 字段写 NULL。 */
@@ -36,11 +36,17 @@ public final class PendingJob {
     public record Superseded() implements Outcome {
     }
 
+    /** 转发失败且调用方不等人（豆奶页）：把失败原因直接回给调用方。 */
+    public record Failed(String message) implements Outcome {
+    }
+
     private final String id;
     private final String threadId;
     private final String protocol;
     private final String mode;
     private final long deadlineAt;
+    /** 来自豆奶聊天页的请求：自动转发失败时立刻报错，不留给人工接手。 */
+    private final boolean pageOrigin;
     private final CompletableFuture<Outcome> future = new CompletableFuture<>();
     private final AtomicBoolean streamed = new AtomicBoolean(false);
 
@@ -49,11 +55,20 @@ public final class PendingJob {
     volatile ScheduledFuture<?> timer;
 
     PendingJob(String id, String threadId, String protocol, String mode, long deadlineAt) {
+        this(id, threadId, protocol, mode, deadlineAt, false);
+    }
+
+    PendingJob(String id, String threadId, String protocol, String mode, long deadlineAt, boolean pageOrigin) {
         this.id = id;
         this.threadId = threadId;
         this.protocol = protocol;
         this.mode = mode;
         this.deadlineAt = deadlineAt;
+        this.pageOrigin = pageOrigin;
+    }
+
+    public boolean pageOrigin() {
+        return pageOrigin;
     }
 
     public String id() {
@@ -129,6 +144,7 @@ public final class PendingJob {
             case Timeout t -> "timeout";
             case Cancelled c -> "cancelled";
             case Superseded s -> "superseded";
+            case Failed f -> "failed";
         };
         return true;
     }

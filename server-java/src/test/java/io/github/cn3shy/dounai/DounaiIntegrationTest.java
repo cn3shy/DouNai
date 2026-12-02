@@ -682,6 +682,71 @@ class DounaiIntegrationTest {
         }
     }
 
+    /** 豆奶页来的请求（X-Dounai-Page）：自动转发失败时立刻把原因回给访客，不等人工、不等超时。 */
+    @Test
+    void pageOriginAutoForwardFailureFailsFast() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) ->
+                    MockUpstream.writeJson(out, 400, "{\"error\":{\"message\":\"model does not support images\"}}"));
+            String cookie = login();
+            String providerId = createProvider(cookie, upstream.base() + "/v1");
+            assertThat(call("PATCH", "/admin/api/settings", Json.stringify(Map.of(
+                    "autoForwardEnabled", true, "autoForwardProviderId", providerId)), cookie).statusCode()).isEqualTo(200);
+
+            HttpRequest request = callerRequest(openAiBody("豆奶访客", true), "Mozilla/5.0", "%E8%B1%86%E5%A5%B6")
+                    .header("X-Dounai-Page", "1").build();
+            HttpResponse<InputStream> response =
+                    http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).get(10, TimeUnit.SECONDS);
+            String text = new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
+
+            // 整条流秒级结束，带着上游原因
+            assertThat(text).contains("upstream_error").contains("model does not support images");
+            assertThat(text.trim().endsWith("data: [DONE]")).isFalse();
+            assertThat(queue.listPending()).isEmpty();
+
+            // 等一小会儿确认没有残留 pending，Job 状态为 failed 并记录了原因
+            Thread.sleep(200);
+            assertThat(queue.listPending()).isEmpty();
+            String jobId = jdbc.queryForObject("SELECT id FROM jobs WHERE status = 'failed'", String.class);
+            assertThat(jobId).isNotNull();
+            assertThat(jdbc.queryForObject("SELECT forward_error FROM jobs WHERE id = ?", String.class, jobId))
+                    .contains("model does not support images");
+        }
+    }
+
+    /** 同样的失败，普通调用方（无 X-Dounai-Page）仍然留在待回复列表等人接管。 */
+    @Test
+    void plainCallerAutoForwardFailureStillWaitsForHuman() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) ->
+                    MockUpstream.writeJson(out, 500, "{\"error\":{\"message\":\"上游炸了\"}}"));
+            String cookie = login();
+            String providerId = createProvider(cookie, upstream.base() + "/v1");
+            assertThat(call("PATCH", "/admin/api/settings", Json.stringify(Map.of(
+                    "autoForwardEnabled", true, "autoForwardProviderId", providerId)), cookie).statusCode()).isEqualTo(200);
+
+            CompletableFuture<HttpResponse<String>> caller = http.sendAsync(
+                    callerRequest(openAiBody("普通调用方", false), "ChatBox/1.0", null).build(),
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            PendingJob job = waitPending(1).get(0);
+
+            // 自动转发已失败：Job 仍 pending，forward_error 已记录
+            long deadline = System.currentTimeMillis() + 5000;
+            while (forwardError(job.id()) == null && System.currentTimeMillis() < deadline) Thread.sleep(20);
+            assertThat(jdbc.queryForObject("SELECT forward_error FROM jobs WHERE id = ?", String.class, job.id()))
+                    .contains("上游炸了");
+            assertThat(job.status()).isEqualTo("pending");
+
+            assertThat(adminReply(cookie, job.id(), "人工接管").statusCode()).isEqualTo(200);
+            assertThat(caller.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+        }
+    }
+
+    private String forwardError(String jobId) {
+        return jdbc.query("SELECT forward_error FROM jobs WHERE id = ?",
+                (rs, i) -> rs.getString(1), jobId).stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
     // ---------------------------------------------------------------- 用量采集
 
     /** 上游带 usage 的非流式响应 → jobs 表 token 列落库 + 用量聚合接口。 */

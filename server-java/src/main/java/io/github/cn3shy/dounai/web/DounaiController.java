@@ -42,6 +42,8 @@ import jakarta.servlet.http.HttpServletResponse;
 public class DounaiController {
     private static final Logger log = LoggerFactory.getLogger(DounaiController.class);
     private static final int BODY_LIMIT = 2 * 1024 * 1024;
+    /** 打给网关的标记头：这是豆奶页来的请求，自动转发失败时立刻回错，不留给人工。 */
+    public static final String PAGE_HEADER = "X-Dounai-Page";
 
     private final SettingsService settings;
     private final DounaiProperties properties;
@@ -156,6 +158,7 @@ public class DounaiController {
                 .timeout(Duration.ofSeconds(300))
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
+                .header(PAGE_HEADER, "1")
                 .header("Authorization", "Bearer " + callerKey)
                 // 把访客真实 IP 与浏览器 UA 透传给网关，工作台才能看到访客来源
                 .header("X-Forwarded-For", HttpUtil.clientIp(request))

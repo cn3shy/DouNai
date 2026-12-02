@@ -1,5 +1,5 @@
 import { computed, reactive, ref } from 'vue';
-import { fetchModel, streamChat } from './api';
+import { StreamError, fetchModel, streamChat } from './api';
 import { loadConversations, saveConversations } from './storage';
 import type { ChatMessage, Conversation, PayloadMessage } from './types';
 
@@ -144,7 +144,8 @@ async function generate(conversation: Conversation): Promise<void> {
       finish(conversation, placeholder, null);
     } else {
       const message = error instanceof Error ? error.message : String(error);
-      finish(conversation, placeholder, `连接失败:${message}`);
+      const prefix = error instanceof StreamError ? '' : '连接失败:';
+      finish(conversation, placeholder, `${prefix}${message}`);
     }
   }
 }

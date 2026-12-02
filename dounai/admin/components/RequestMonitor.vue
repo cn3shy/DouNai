@@ -44,6 +44,7 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: '已取消',
   superseded: '被替代',
   dropped: '已丢弃',
+  failed: '转发失败',
 };
 
 let loadSeq = 0;
@@ -182,6 +183,7 @@ onUnmounted(() => {
         <option value="cancelled">已取消</option>
         <option value="superseded">被新请求替代</option>
         <option value="dropped">重启丢弃</option>
+        <option value="failed">转发失败</option>
       </select>
       <select v-model="protocol" @change="applyFilters">
         <option value="">全部协议</option>
