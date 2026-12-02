@@ -1,0 +1,19 @@
+.github/workflows/ci.yml
+  s_368c5abaace843::t_0d42a71dc6fec0 16-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "7ee0910899b2a7bdea97c1d5fa05ba899e5dd55e",
+  "prompts": {},
+  "sessions": {
+    "s_368c5abaace843": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d325b68b-4a69-4ef3-a00c-6495a81420a1",
+        "model": "deepseek-pansofthk/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
