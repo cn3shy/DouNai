@@ -29,8 +29,16 @@ import io.github.cn3shy.dounai.config.DounaiServerPorts;
 import io.github.cn3shy.dounai.config.PersonaPrompt;
 import io.github.cn3shy.dounai.core.HttpUtil;
 import io.github.cn3shy.dounai.core.Json;
+import io.github.cn3shy.dounai.core.ProviderClient;
 import io.github.cn3shy.dounai.core.SensitiveWordFilter;
 import io.github.cn3shy.dounai.core.SettingsService;
+import io.github.cn3shy.dounai.protocol.OpenAiProtocol;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.ChatMessage;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.ContentPart;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.ImagePart;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.Prompt;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.TextPart;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -41,9 +49,69 @@ import jakarta.servlet.http.HttpServletResponse;
 @RestController
 public class DounaiController {
     private static final Logger log = LoggerFactory.getLogger(DounaiController.class);
-    private static final int BODY_LIMIT = 2 * 1024 * 1024;
+    /** 请求体上限：图片以 data URI 内嵌，3 张压缩后的图通常在 1–2 MB，留足余量。 */
+    private static final int BODY_LIMIT = 10 * 1024 * 1024;
+    /** 每条用户消息最多携带的图片数。 */
+    static final int MAX_IMAGES_PER_MESSAGE = 3;
+    /** 只有最近这么多轮用户消息会把图片发给模型，更早的图片替换为占位文本。 */
+    static final int MAX_IMAGE_TURNS = 2;
     /** 打给网关的标记头：这是豆奶页来的请求，自动转发失败时立刻回错，不留给人工。 */
     public static final String PAGE_HEADER = "X-Dounai-Page";
+
+    /** 一条解析后的消息：文本投影 + 去重键 + 原始 content（用于摘要）。 */
+    private record ParsedMessage(String role, OpenAiProtocol.ParsedContent parsed, JsonNode rawContent) {
+        String text() {
+            return parsed.text();
+        }
+
+        int imageCount() {
+            int n = 0;
+            if (parsed.parts() != null) {
+                for (ContentPart part : parsed.parts()) {
+                    if (part instanceof ImagePart) n++;
+                }
+            }
+            return n;
+        }
+
+        /** 纯文本比文本；带图片的比整条 content 的 SHA-256。 */
+        String dedupeKey() {
+            if (imageCount() == 0) return text();
+            try {
+                byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(Json.stringify(rawContent).getBytes(StandardCharsets.UTF_8));
+                return text() + "#" + java.util.HexFormat.of().formatHex(digest);
+            } catch (java.security.NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        /** 组装发给网关的消息：keepImages=false 或超出 maxImages 的图片换成占位文本。 */
+        ChatMessage toChatMessage(boolean keepImages, int maxImages) {
+            if (parsed.parts() == null || imageCount() == 0) return new ChatMessage(role, text());
+            if (!keepImages) return new ChatMessage(role, text(), null);
+            List<ContentPart> kept = new ArrayList<>();
+            int images = 0;
+            for (ContentPart part : parsed.parts()) {
+                if (part instanceof ImagePart) {
+                    if (++images > maxImages) {
+                        kept.add(new TextPart(ProtocolTypes.IMAGE_PLACEHOLDER));
+                        continue;
+                    }
+                }
+                kept.add(part);
+            }
+            return new ChatMessage(role, text(), List.copyOf(kept));
+        }
+    }
+
+    private static boolean hasImage(OpenAiProtocol.ParsedContent parsed) {
+        if (parsed.parts() == null) return false;
+        for (ContentPart part : parsed.parts()) {
+            if (part instanceof ImagePart) return true;
+        }
+        return false;
+    }
 
     private final SettingsService settings;
     private final DounaiProperties properties;
@@ -90,22 +158,44 @@ public class DounaiController {
             return;
         }
 
-        // 与前端双端拦截重复内容：最新一条用户消息不允许与上一条用户消息完全相同
-        String previousUserContent = null;
-        String lastUserContent = null;
+        // 解析每条消息：文本投影用于去重 / 敏感词 / 落库；部件按原顺序保留（图片只认 data URI）
+        List<ParsedMessage> parsedMessages = new ArrayList<>();
         for (JsonNode message : messages) {
-            if (!"user".equals(message.path("role").asText())) continue;
-            previousUserContent = lastUserContent;
-            JsonNode content = message.path("content");
-            lastUserContent = content.isTextual() ? content.asText() : null;
+            String role = message.path("role").asText();
+            if (!"user".equals(role) && !"assistant".equals(role)) continue;
+            OpenAiProtocol.ParsedContent parsed = OpenAiProtocol.parseContent(message.get("content"));
+            if (parsed.text().isEmpty() && !hasImage(parsed)) continue;
+            parsedMessages.add(new ParsedMessage(role, parsed, message.get("content")));
         }
-        if (lastUserContent != null && lastUserContent.equals(previousUserContent)) {
+        if (parsedMessages.isEmpty() || parsedMessages.stream().noneMatch(m -> "user".equals(m.role()))) {
+            HttpUtil.writeJson(response, 400, error("messages 不能为空"));
+            return;
+        }
+
+        // 与前端双端拦截重复内容：最新一条用户消息不允许与上一条用户消息完全相同。
+        // 纯文本比文本；带图片的比整条 content 的摘要（同文字配不同图是合法的）
+        String previousUserKey = null;
+        String lastUserKey = null;
+        String lastUserText = null;
+        int lastUserImages = 0;
+        for (ParsedMessage message : parsedMessages) {
+            if (!"user".equals(message.role())) continue;
+            previousUserKey = lastUserKey;
+            lastUserKey = message.dedupeKey();
+            lastUserText = message.text();
+            lastUserImages = message.imageCount();
+        }
+        if (lastUserImages > MAX_IMAGES_PER_MESSAGE) {
+            HttpUtil.writeJson(response, 400, error("每条消息最多 " + MAX_IMAGES_PER_MESSAGE + " 张图片"));
+            return;
+        }
+        if (lastUserKey != null && lastUserKey.equals(previousUserKey)) {
             HttpUtil.writeJson(response, 400, error("不能重复发送相同的内容"));
             return;
         }
 
         // 垃圾话直接不回复：不请求上游、不创建会话、不消耗 token
-        String hit = sensitiveWords.match(lastUserContent);
+        String hit = sensitiveWords.match(lastUserText);
         if (hit != null) {
             log.warn("拦截敏感词：ip={} word={}", HttpUtil.clientIp(request), hit);
             writeBlocked(response);
@@ -133,16 +223,19 @@ public class DounaiController {
             system.put("content", systemPrompt);
             payloadMessages.add(system);
         }
-        boolean hasUserMessage = false;
-        for (JsonNode message : messages) {
-            String role = message.path("role").asText();
-            if (!"user".equals(role) && !"assistant".equals(role)) continue;
-            if ("user".equals(role)) hasUserMessage = true;
-            payloadMessages.add(message);
+        // 图片只保留最近 MAX_IMAGE_TURNS 轮用户消息里的，更早的换成占位文本，防止会话越长 token 越爆
+        int userTurnsFromEnd = 0;
+        List<ChatMessage> chatMessages = new ArrayList<>(parsedMessages.size());
+        for (int i = parsedMessages.size() - 1; i >= 0; i--) {
+            ParsedMessage message = parsedMessages.get(i);
+            if ("user".equals(message.role())) userTurnsFromEnd++;
+            boolean keepImages = "user".equals(message.role()) && userTurnsFromEnd <= MAX_IMAGE_TURNS;
+            chatMessages.add(message.toChatMessage(keepImages, MAX_IMAGES_PER_MESSAGE));
         }
-        if (!hasUserMessage) {
-            HttpUtil.writeJson(response, 400, error("messages 不能为空"));
-            return;
+        java.util.Collections.reverse(chatMessages);
+        for (Map<String, Object> item : ProviderClient.providerMessages(
+                new Prompt("", null, chatMessages))) {
+            payloadMessages.add(item);
         }
 
         Map<String, Object> payload = Json.obj();

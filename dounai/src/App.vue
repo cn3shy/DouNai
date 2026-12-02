@@ -40,8 +40,8 @@ function onDelete(id: string): void {
   deleteConversation(id);
 }
 
-async function onSend(text: string): Promise<void> {
-  const ok = await send(text);
+async function onSend(text: string, images: import('./types').ImageAttachment[]): Promise<void> {
+  const ok = await send(text, images);
   if (!ok) composer.value?.fill(text);
 }
 

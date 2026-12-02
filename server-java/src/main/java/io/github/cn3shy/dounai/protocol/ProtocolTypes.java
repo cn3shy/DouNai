@@ -6,10 +6,67 @@ public final class ProtocolTypes {
     public static final String OPENAI = "openai";
     public static final String ANTHROPIC = "anthropic";
 
+    /** 图片在消息里的文本投影：存储、指纹、标题、去重都用它代替二进制。 */
+    public static final String IMAGE_PLACEHOLDER = "[图片]";
+
     private ProtocolTypes() {
     }
 
-    public record ChatMessage(String role, String content) {
+    /** 消息内容部件：文本或内嵌图片。 */
+    public sealed interface ContentPart permits TextPart, ImagePart {
+    }
+
+    public record TextPart(String text) implements ContentPart {
+    }
+
+    /**
+     * 内嵌图片，base64 编码。只接受 png / jpeg / webp 的 data URI，不接受外链
+     * （不让服务端或上游去拉任意 URL）。
+     */
+    public record ImagePart(String mimeType, String dataBase64) implements ContentPart {
+        public static final List<String> ALLOWED_TYPES = List.of("image/png", "image/jpeg", "image/webp");
+
+        public String dataUri() {
+            return "data:" + mimeType + ";base64," + dataBase64;
+        }
+
+        public static boolean allowedType(String mimeType) {
+            return mimeType != null && ALLOWED_TYPES.contains(mimeType.toLowerCase());
+        }
+    }
+
+    /**
+     * 内部统一消息模型。{@code content} 永远是文本投影（纯文本消息就是原文）；
+     * {@code parts} 只在带图片时非 null，按原始顺序保留文本与图片。
+     */
+    public record ChatMessage(String role, String content, List<ContentPart> parts) {
+        public ChatMessage(String role, String content) {
+            this(role, content, null);
+        }
+
+        public boolean hasImages() {
+            return imageCount() > 0;
+        }
+
+        public int imageCount() {
+            if (parts == null) return 0;
+            int n = 0;
+            for (ContentPart part : parts) {
+                if (part instanceof ImagePart) n++;
+            }
+            return n;
+        }
+
+        /** 去掉图片、换成占位文本的副本（控制发给模型的图片数量）。 */
+        public ChatMessage withoutImages() {
+            if (!hasImages()) return this;
+            StringBuilder sb = new StringBuilder();
+            for (ContentPart part : parts) {
+                if (part instanceof TextPart text) sb.append(text.text());
+                else sb.append(IMAGE_PLACEHOLDER);
+            }
+            return new ChatMessage(role, sb.toString());
+        }
     }
 
     /** 内部统一模型：协议适配层负责"协议形状 ↔ 此模型"的翻译。 */

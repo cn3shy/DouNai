@@ -171,4 +171,65 @@ class ProtocolTest {
         assertThat(ProtocolTypes.estimateTokens("abcde")).isEqualTo(2);
         assertThat(ProtocolTypes.estimateTokens("你好abcd")).isEqualTo(3);
     }
+
+    @Test
+    void parseOpenAiImagesKeepsPartsAndTextProjection() throws Exception {
+        String png = "data:image/png;base64,iVBORw0KGgo=";
+        JsonNode body = Json.parse("""
+                {"model":"m","messages":[{"role":"user","content":[
+                   {"type":"text","text":"看看这个"},
+                   {"type":"image_url","image_url":{"url":"%s"}},
+                   {"type":"image_url","image_url":{"url":"https://evil.example/x.png"}}]}]}
+                """.formatted(png));
+        var parsed = OpenAiProtocol.parse(body);
+        assertThat(parsed.ok()).isTrue();
+        ProtocolTypes.ChatMessage message = parsed.value().prompt().messages().get(0);
+
+        // 文本投影：图片变成占位符，外链变成"不支持"占位
+        assertThat(message.content()).isEqualTo("看看这个" + ProtocolTypes.IMAGE_PLACEHOLDER + "[不支持的部件: image_url]");
+        assertThat(message.hasImages()).isTrue();
+        assertThat(message.imageCount()).isEqualTo(1);
+        assertThat(message.parts().get(0)).isEqualTo(new ProtocolTypes.TextPart("看看这个"));
+        assertThat(((ProtocolTypes.ImagePart) message.parts().get(1)).dataUri()).isEqualTo(png);
+        // 去图副本只剩占位文本
+        assertThat(message.withoutImages().parts()).isNull();
+        assertThat(message.withoutImages().content()).contains(ProtocolTypes.IMAGE_PLACEHOLDER);
+    }
+
+    @Test
+    void providerMessagesUsesVisionArrayOnlyWhenImagesPresent() {
+        String jpeg = "data:image/jpeg;base64,/9j/4AAQ";
+        ProtocolTypes.ImagePart image = OpenAiProtocol.imagePart(jpeg);
+        assertThat(image).isNotNull();
+        assertThat(OpenAiProtocol.imagePart("data:image/gif;base64,R0lG")).isNull();
+        assertThat(OpenAiProtocol.imagePart("https://x/y.png")).isNull();
+
+        var plain = new ProtocolTypes.ChatMessage("user", "纯文本");
+        var withImage = new ProtocolTypes.ChatMessage("user", "看图[图片]", List.of(
+                new ProtocolTypes.TextPart("看图"), image));
+        var messages = io.github.cn3shy.dounai.core.ProviderClient.providerMessages(
+                new ProtocolTypes.Prompt("m", null, List.of(plain, withImage)));
+
+        // 纯文本消息保持字符串 content（与旧版线格式一致）
+        assertThat(messages.get(0).get("content")).isEqualTo("纯文本");
+        @SuppressWarnings("unchecked")
+        List<Object> parts = (List<Object>) messages.get(1).get("content");
+        assertThat(parts).hasSize(2);
+        assertThat(Json.stringify(parts.get(0))).isEqualTo("{\"type\":\"text\",\"text\":\"看图\"}");
+        assertThat(Json.stringify(parts.get(1))).isEqualTo("{\"type\":\"image_url\",\"image_url\":{\"url\":\"" + jpeg + "\"}}");
+    }
+
+    @Test
+    void lastUserImagesExtractsDataUrisForConsolePreview() throws Exception {
+        String png = "data:image/png;base64,iVBORw0KGgo=";
+        JsonNode body = Json.parse("""
+                {"messages":[
+                   {"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,AAAA"}}]},
+                   {"role":"assistant","content":"ok"},
+                   {"role":"user","content":[{"type":"text","text":"第二张"},{"type":"image_url","image_url":{"url":"%s"}}]}]}
+                """.formatted(png));
+        assertThat(OpenAiProtocol.lastUserImages(body)).containsExactly(png);
+        assertThat(OpenAiProtocol.lastUserImages(Json.parse("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}")))
+                .isEmpty();
+    }
 }

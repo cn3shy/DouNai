@@ -63,7 +63,7 @@ public class AdminController {
                                  Long pendingDeadline) {
     }
 
-    private record JobBrief(String id, String status, String via) {
+    private record JobBrief(String id, String status, String via, String protocol, String requestJson) {
     }
 
     private record PendingRow(String id, String protocol, String mode, long deadlineAt,
@@ -242,9 +242,19 @@ public class AdminController {
         if (thread == null) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
 
         Map<String, JobBrief> jobById = new HashMap<>();
-        for (JobBrief job : jdbc.query("SELECT id, status, via FROM jobs WHERE thread_id = ?",
-                (rs, i) -> new JobBrief(rs.getString("id"), rs.getString("status"), rs.getString("via")), id)) {
+        for (JobBrief job : jdbc.query("SELECT id, status, via, protocol, request_json FROM jobs WHERE thread_id = ?",
+                (rs, i) -> new JobBrief(rs.getString("id"), rs.getString("status"), rs.getString("via"),
+                        rs.getString("protocol"), rs.getString("request_json")), id)) {
             jobById.put(job.id(), job);
+        }
+
+        // 图片预览：用户消息关联的 job.request_json 里最后一条 user 消息的 data URI 图片
+        Map<String, List<String>> imagesByJob = new HashMap<>();
+        for (JobBrief job : jobById.values()) {
+            List<String> images = ProtocolTypes.OPENAI.equals(job.protocol())
+                    ? OpenAiProtocol.lastUserImages(Json.tryParse(job.requestJson()))
+                    : List.of();
+            if (!images.isEmpty()) imagesByJob.put(job.id(), images);
         }
 
         List<Map<String, Object>> messages = new ArrayList<>();
@@ -260,6 +270,8 @@ public class AdminController {
             item.put("delivered", message.jobId() == null || (job != null && "replied".equals(job.status())));
             item.put("via", "assistant".equals(message.role()) && job != null && job.via() != null
                     ? job.via() : "");
+            item.put("images", "user".equals(message.role()) && message.jobId() != null
+                    ? imagesByJob.getOrDefault(message.jobId(), List.of()) : List.of());
             messages.add(item);
         }
 

@@ -8,9 +8,12 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.github.cn3shy.dounai.core.Json;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.ContentPart;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes.ChatMessage;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.ImagePart;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes.ParseResult;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes.Prompt;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.TextPart;
 
 /** OpenAI /v1/chat/completions 协议适配。纯函数，逐字段对齐 Node 版。 */
 public final class OpenAiProtocol {
@@ -30,27 +33,94 @@ public final class OpenAiProtocol {
         return "[不支持的部件: " + type + "]";
     }
 
+    /** 一条消息 content 的解析结果：文本投影 + 带图片时的部件列表（无图片时 parts 为 null）。 */
+    public record ParsedContent(String text, List<ContentPart> parts) {
+        static ParsedContent text(String text) {
+            return new ParsedContent(text, null);
+        }
+    }
+
     public static String contentToString(JsonNode content) {
-        if (content == null || content.isNull() || content.isMissingNode()) return "";
-        if (content.isTextual()) return content.asText();
+        return parseContent(content).text();
+    }
+
+    /**
+     * OpenAI content → 内部模型。字符串原样；数组按顺序取 text 与 image_url
+     * （只认 png/jpeg/webp 的 data URI，其余部件变成占位文本）。
+     */
+    public static ParsedContent parseContent(JsonNode content) {
+        if (content == null || content.isNull() || content.isMissingNode()) return ParsedContent.text("");
+        if (content.isTextual()) return ParsedContent.text(content.asText());
         if (content.isArray()) {
             StringBuilder sb = new StringBuilder();
+            List<ContentPart> parts = new java.util.ArrayList<>();
+            boolean hasImage = false;
             for (JsonNode part : content) {
                 if (part != null && part.isObject() && part.path("type").isTextual()) {
                     String type = part.path("type").asText();
                     if (type.equals("text") && part.path("text").isTextual()) {
-                        sb.append(part.path("text").asText());
-                    } else {
-                        sb.append(unsupportedPart(type));
+                        String text = part.path("text").asText();
+                        sb.append(text);
+                        parts.add(new TextPart(text));
+                        continue;
                     }
+                    if (type.equals("image_url")) {
+                        ImagePart image = imagePart(part.path("image_url").path("url").asText(null));
+                        if (image != null) {
+                            sb.append(ProtocolTypes.IMAGE_PLACEHOLDER);
+                            parts.add(image);
+                            hasImage = true;
+                            continue;
+                        }
+                    }
+                    String placeholder = unsupportedPart(type);
+                    sb.append(placeholder);
+                    parts.add(new TextPart(placeholder));
                 } else {
-                    sb.append(unsupportedPart("unknown"));
+                    String placeholder = unsupportedPart("unknown");
+                    sb.append(placeholder);
+                    parts.add(new TextPart(placeholder));
                 }
             }
-            return sb.toString();
+            return new ParsedContent(sb.toString(), hasImage ? List.copyOf(parts) : null);
         }
-        if (content.isObject()) return "[object Object]";
-        return content.asText();
+        if (content.isObject()) return ParsedContent.text("[object Object]");
+        return ParsedContent.text(content.asText());
+    }
+
+    /** data:image/(png|jpeg|webp);base64,xxx → ImagePart；其他形式（外链、别的类型）返回 null。 */
+    public static ImagePart imagePart(String url) {
+        if (url == null) return null;
+        java.util.regex.Matcher m = DATA_URI.matcher(url);
+        if (!m.matches()) return null;
+        String mime = "image/" + m.group(1).toLowerCase();
+        return ImagePart.allowedType(mime) ? new ImagePart(mime, m.group(2)) : null;
+    }
+
+    private static final java.util.regex.Pattern DATA_URI = java.util.regex.Pattern
+            .compile("^data:image/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\\s]+)$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 从 OpenAI 请求体里取最后一条 user 消息的图片（data URI），给操作台预览用。 */
+    public static List<String> lastUserImages(JsonNode body) {
+        List<String> out = new java.util.ArrayList<>();
+        if (body == null) return out;
+        JsonNode messages = body.get("messages");
+        if (messages == null || !messages.isArray()) return out;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            JsonNode message = messages.get(i);
+            if (message == null || !"user".equals(message.path("role").asText())) continue;
+            JsonNode content = message.get("content");
+            if (content != null && content.isArray()) {
+                for (JsonNode part : content) {
+                    if ("image_url".equals(part.path("type").asText())) {
+                        ImagePart image = imagePart(part.path("image_url").path("url").asText(null));
+                        if (image != null) out.add(image.dataUri());
+                    }
+                }
+            }
+            break;
+        }
+        return out;
     }
 
     public static ParseResult<ParsedRequest> parse(JsonNode body) {
@@ -71,7 +141,8 @@ public final class OpenAiProtocol {
                 return ParseResult.fail("Invalid message entry");
             }
             String role = raw.path("role").isTextual() ? raw.path("role").asText() : "";
-            String content = contentToString(raw.get("content"));
+            ParsedContent parsedContent = parseContent(raw.get("content"));
+            String content = parsedContent.text();
             JsonNode toolCalls = raw.get("tool_calls");
             if (content.isEmpty() && toolCalls != null && toolCalls.isArray() && !toolCalls.isEmpty()) {
                 content = unsupportedPart("tool_calls");
@@ -82,8 +153,8 @@ public final class OpenAiProtocol {
                     system.append(content);
                     hasSystem = true;
                 }
-                case "assistant" -> messages.add(new ChatMessage("assistant", content));
-                case "user", "tool", "function" -> messages.add(new ChatMessage("user", content));
+                case "assistant" -> messages.add(new ChatMessage("assistant", content, parsedContent.parts()));
+                case "user", "tool", "function" -> messages.add(new ChatMessage("user", content, parsedContent.parts()));
                 default -> {
                     String label = role.isEmpty() ? "(missing)" : role;
                     return ParseResult.fail("Unsupported message role: " + label);

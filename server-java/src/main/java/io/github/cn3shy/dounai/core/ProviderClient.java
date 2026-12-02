@@ -31,7 +31,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import io.github.cn3shy.dounai.core.ProviderStore.Provider;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes.ChatMessage;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.ContentPart;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.ImagePart;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes.Prompt;
+import io.github.cn3shy.dounai.protocol.ProtocolTypes.TextPart;
 
 /** 调用 OpenAI 兼容上游；流式/非流式、空闲超时与错误提炼与 Node 版对齐。 */
 @Service
@@ -331,7 +334,29 @@ public class ProviderClient {
         for (ChatMessage message : prompt.messages()) {
             Map<String, Object> item = Json.obj();
             item.put("role", message.role());
-            item.put("content", message.content());
+            // 纯文本消息保持字符串形式（与旧版完全一致）；带图片时按 OpenAI vision 的数组形式发
+            if (message.hasImages()) {
+                List<Map<String, Object>> parts = new ArrayList<>();
+                for (ContentPart part : message.parts()) {
+                    if (part instanceof TextPart text) {
+                        if (text.text().isEmpty()) continue;
+                        Map<String, Object> textPart = Json.obj();
+                        textPart.put("type", "text");
+                        textPart.put("text", text.text());
+                        parts.add(textPart);
+                    } else if (part instanceof ImagePart image) {
+                        Map<String, Object> imageUrl = Json.obj();
+                        imageUrl.put("url", image.dataUri());
+                        Map<String, Object> imagePart = Json.obj();
+                        imagePart.put("type", "image_url");
+                        imagePart.put("image_url", imageUrl);
+                        parts.add(imagePart);
+                    }
+                }
+                item.put("content", parts);
+            } else {
+                item.put("content", message.content());
+            }
             messages.add(item);
         }
         return messages;

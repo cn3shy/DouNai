@@ -13,6 +13,10 @@ const canReply = computed(() => pendingJob.value !== null);
 
 const blacklisted = computed(() => props.detail.thread.blacklisted);
 
+function openImage(url: string): void {
+  window.open(url, '_blank', 'noopener');
+}
+
 async function toggleBlacklist(): Promise<void> {
   const next = !blacklisted.value;
   if (next && !confirm(`拉黑会话「${props.detail.thread.title || '无标题'}」？\n拉黑后该会话的新请求会被直接拒绝（403），随时可解除。`)) {
@@ -129,6 +133,16 @@ function senderLabel(m: ThreadDetail['messages'][number]): string {
           <span v-if="m.role === 'assistant' && !m.delivered" class="undelivered">
             未送达（请求已超时）
           </span>
+        </div>
+        <div v-if="m.images?.length" class="msg-images">
+          <img
+            v-for="(url, index) in m.images"
+            :key="index"
+            :src="url"
+            alt="用户图片"
+            loading="lazy"
+            @click="openImage(url)"
+          />
         </div>
         <div class="msg-body" v-html="renderMarkdown(m.content)"></div>
       </div>

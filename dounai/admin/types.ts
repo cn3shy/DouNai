@@ -34,6 +34,8 @@ export interface Message {
   delivered: boolean;
   /** AI 回复的厂商名快照；人工回复为空串。只有 assistant 消息会带这个值。 */
   via: string;
+  /** 用户消息附带的图片（data URI，来自请求快照；仅 OpenAI 协议请求会有）。 */
+  images: string[];
 }
 
 export interface PendingJob {

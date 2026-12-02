@@ -1,7 +1,8 @@
 import { computed, reactive, ref } from 'vue';
 import { StreamError, fetchModel, streamChat } from './api';
-import { loadConversations, saveConversations } from './storage';
-import type { ChatMessage, Conversation, PayloadMessage } from './types';
+import { blobToDataUrl } from './images';
+import { cleanupConversation, loadConversations, saveConversations } from './storage';
+import type { ChatMessage, Conversation, ImageAttachment, PayloadMessage } from './types';
 
 interface ChatState {
   conversations: Conversation[];
@@ -25,11 +26,17 @@ function showNotice(message: string): void {
 }
 
 export const state = reactive<ChatState>({
-  conversations: loadConversations(),
+  conversations: [],
   currentId: null,
   streaming: false,
   model: '豆奶',
 });
+
+/** 启动时恢复本地会话（图片 Blob 在 IndexedDB 里，读取是异步的）。 */
+export async function initConversations(): Promise<void> {
+  const conversations = await loadConversations();
+  state.conversations.push(...conversations);
+}
 
 export const currentConversation = computed<Conversation | null>(() =>
   state.conversations.find((c) => c.id === state.currentId) ?? null);
@@ -53,9 +60,11 @@ export function selectConversation(id: string): void {
 }
 
 export function deleteConversation(id: string): void {
+  const conversation = state.conversations.find((c) => c.id === id);
   state.conversations = state.conversations.filter((c) => c.id !== id);
   if (state.currentId === id) state.currentId = null;
   persist();
+  if (conversation !== undefined) cleanupConversation(conversation);
 }
 
 function createConversation(): Conversation {
@@ -72,28 +81,62 @@ function createConversation(): Conversation {
   return state.conversations[0]!;
 }
 
-/** 只发送会话内容；人设提示词由后端 /api/chat 统一注入，前端不持有。 */
-function buildPayloadMessages(conversation: Conversation): PayloadMessage[] {
+/**
+ * 只发送会话内容；人设提示词由后端 /api/chat 统一注入，前端不持有。
+ * 图片窗口：只有最近 2 轮用户消息把图片发给模型（后端同样会截断，双保险），
+ * 更早的图片换成 [图片] 占位。
+ */
+const IMAGE_WINDOW_TURNS = 2;
+
+async function buildPayloadMessages(conversation: Conversation): Promise<PayloadMessage[]> {
+  // 从后往前数第几条用户消息
+  const userIndexFromEnd = new Map<number, number>();
+  let turn = 0;
+  for (let i = conversation.messages.length - 1; i >= 0; i--) {
+    const message = conversation.messages[i]!;
+    if (message.role !== 'user') continue;
+    turn++;
+    userIndexFromEnd.set(i, turn);
+  }
+
   const messages: PayloadMessage[] = [];
-  for (const message of conversation.messages) {
-    if (message.error || message.content === '') continue;
-    messages.push({ role: message.role, content: message.content });
+  for (let i = 0; i < conversation.messages.length; i++) {
+    const message = conversation.messages[i]!;
+    if (message.error || (message.content === '' && (message.images?.length ?? 0) === 0)) continue;
+    const inWindow = message.role === 'user' && (userIndexFromEnd.get(i) ?? 0) <= IMAGE_WINDOW_TURNS;
+    const images = inWindow ? message.images : undefined;
+    if (images === undefined || images.length === 0) {
+      messages.push({ role: message.role, content: message.content });
+      continue;
+    }
+    // 带 vision 部件的消息：文本 + 图片按顺序
+    const parts: Extract<PayloadMessage['content'], Array<unknown>> = [];
+    if (message.content !== '') parts.push({ type: 'text', text: message.content });
+    for (const image of images) {
+      parts.push({ type: 'image_url', image_url: { url: await blobToDataUrl(image.blob) } });
+    }
+    messages.push({ role: message.role, content: parts });
   }
   return messages;
 }
 
-export async function send(text: string): Promise<boolean> {
+export async function send(text: string, images?: ImageAttachment[]): Promise<boolean> {
   const trimmed = text.trim();
-  if (trimmed === '' || state.streaming) return false;
+  const attached = images ?? [];
+  if ((trimmed === '' && attached.length === 0) || state.streaming) return false;
 
   let conversation = currentConversation.value;
   if (conversation === null) conversation = createConversation();
 
-  // 拦截重复内容：不允许与上一条用户消息完全相同
+  // 拦截重复内容：不允许与上一条用户消息完全相同（文本与图片都相同）
   for (let i = conversation.messages.length - 1; i >= 0; i--) {
     const message = conversation.messages[i]!;
     if (message.role === 'user') {
-      if (message.content === trimmed) {
+      const sameText = message.content === trimmed;
+      const lastImages = message.images ?? [];
+      const sameImages = attached.length === lastImages.length
+        && attached.every((image, index) => image.id === lastImages[index]!.id);
+      if (sameText && sameImages) {
         showNotice('不能重复发送相同的内容');
         return false;
       }
@@ -102,8 +145,14 @@ export async function send(text: string): Promise<boolean> {
   }
 
   const isFirst = conversation.messages.length === 0;
-  conversation.messages.push({ role: 'user', content: trimmed });
-  if (isFirst) conversation.title = trimmed.replace(/\s+/g, ' ').slice(0, 20);
+  conversation.messages.push({
+    role: 'user',
+    content: trimmed,
+    images: attached.length > 0 ? attached : undefined,
+  });
+  if (isFirst) {
+    conversation.title = (trimmed === '' ? '[图片]' : trimmed).replace(/\s+/g, ' ').slice(0, 20);
+  }
   persist();
 
   await generate(conversation);
@@ -121,7 +170,7 @@ async function generate(conversation: Conversation): Promise<void> {
   const controller = abortCtl;
 
   try {
-    const result = await streamChat(buildPayloadMessages(conversation), {
+    const result = await streamChat(await buildPayloadMessages(conversation), {
       onDelta(content, reasoning) {
         placeholder.content = content;
         placeholder.reasoning = reasoning;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { copyText } from '../clipboard';
+import { objectUrlOf } from '../images';
 import { renderMarkdown } from '../markdown';
 import type { ChatMessage } from '../types';
 
@@ -16,6 +17,10 @@ defineEmits<{ regenerate: [] }>();
 
 const html = computed(() => renderMarkdown(props.message.content || ''));
 const copyLabel = ref('复制');
+
+function openImage(url: string): void {
+  window.open(url, '_blank', 'noopener');
+}
 
 async function onCopy(): Promise<void> {
   const text = props.message.content
@@ -52,7 +57,19 @@ async function onBubbleClick(event: MouseEvent): Promise<void> {
     <div class="bubble-wrap">
       <div class="bubble" :class="{ error: message.error }" @click="onBubbleClick">
         <span v-if="message.error" class="err-msg">⚠️ {{ message.errorMsg || '出错了,请重试' }}</span>
-        <template v-else-if="message.role === 'user'">{{ message.content }}</template>
+        <template v-else-if="message.role === 'user'">
+          <div v-if="message.images?.length" class="msg-images">
+            <img
+              v-for="image in message.images"
+              :key="image.id"
+              :src="objectUrlOf(image)"
+              alt="图片"
+              loading="lazy"
+              @click.stop="openImage(objectUrlOf(image))"
+            />
+          </div>
+          {{ message.content }}
+        </template>
         <template v-else>
           <details v-if="message.reasoning" class="reasoning" :open="!message.content">
             <summary>思考过程</summary>

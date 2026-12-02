@@ -1766,3 +1766,24 @@ code {
   gap: 12px;
   margin-top: 12px;
 }
+
+/* ---- 会话图片预览（用户消息快照里的图片） ---- */
+.msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 6px 0;
+}
+
+.msg-images img {
+  max-width: 180px;
+  max-height: 180px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+  cursor: zoom-in;
+}
+
+.msg-images img:hover {
+  opacity: 0.85;
+}

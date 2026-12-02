@@ -579,3 +579,96 @@ details.reasoning .reasoning-body { padding: 10px 12px; line-height: 1.7; white-
   color: var(--text-3);
   font-size: 11.5px;
 }
+
+/* ---------------- 图片消息 / 附件上传 ---------------- */
+
+.msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.msg-images img {
+  max-width: 220px;
+  max-height: 220px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+  cursor: zoom-in;
+  transition: opacity 0.15s ease;
+}
+
+.msg-images img:hover {
+  opacity: 0.85;
+}
+
+.composer.drag-over {
+  outline: 2px dashed var(--brand);
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 4px 8px;
+}
+
+.attachment {
+  position: relative;
+}
+
+.attachment img {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+  display: block;
+}
+
+.attachment-remove {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: var(--text-2);
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.attachment-remove:hover {
+  background: var(--danger-text, #b3261e);
+}
+
+.btn-attach {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-attach:hover {
+  background: var(--brand-soft, #eef4ff);
+  color: var(--brand, #5b8def);
+}
+
+.btn-attach svg {
+  width: 18px;
+  height: 18px;
+}
