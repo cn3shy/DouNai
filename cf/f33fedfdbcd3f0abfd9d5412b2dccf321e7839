@@ -1,0 +1,19 @@
+dounai/src/style.css
+  s_14e1d3ffefe424::t_d42b45c3d2db6d 31-33,58,82,90-91,100,109,111-114,235,289,350,516,539,568,581-588,660-662,664-665
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "cff33fedfdbcd3f0abfd9d5412b2dccf321e7839",
+  "prompts": {},
+  "sessions": {
+    "s_14e1d3ffefe424": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "45576e26-59d6-4b7c-a52f-1a504b2b6e93",
+        "model": "deepseek-pansofthk/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
