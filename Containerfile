@@ -1,7 +1,7 @@
 # Dounai 全栈镜像：前端 dist 打进 jar，一个 JRE 容器同时托管豆奶页、操作台和网关。
 # 依赖 Podman 网络里的 postgres（见 podman-compose.yml），不需要任何反代。
 #
-# 构建：podman build -t ghcr.io/cn3shy/dounai:latest .
+# 构建：podman build -t docker.io/cn3shy/dounai:latest .
 # 多阶段：node 构建前端 → maven 编译 jar（顺带把 dist 打进去）→ JRE 21 运行层。
 
 # ---------- 阶段 1：前端 ----------

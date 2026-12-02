@@ -3,7 +3,7 @@
 # 一键启动：podman compose up -d
 # 停止：    podman compose down
 # 日志：    podman logs -f dounai
-# 更新：    podman compose pull && podman compose up -d   （镜像由 GitHub Actions 构建并推到 ghcr.io）
+# 更新：    podman compose pull && podman compose up -d   （镜像由 GitHub Actions 构建并推到 Docker Hub）
 #
 # 部署前在当前目录建 .env（可从 .env.example 复制），至少设：
 #   DB_PASSWORD=换成强密码
@@ -32,7 +32,8 @@ services:
       retries: 10
 
   dounai:
-    image: ghcr.io/cn3shy/dounai:${DOUNAI_TAG:-latest}
+    # Docker Hub 用户名不是 cn3shy 时，在 .env 里设 DOUNAI_IMAGE=docker.io/<用户名>/dounai
+    image: ${DOUNAI_IMAGE:-docker.io/cn3shy/dounai}:${DOUNAI_TAG:-latest}
     container_name: dounai
     restart: unless-stopped
     ports:

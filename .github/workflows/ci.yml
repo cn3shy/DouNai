@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -45,7 +44,8 @@ jobs:
       - name: Backend tests
         run: mvn -B -f server-java/pom.xml test
 
-  # main 分支：构建全栈镜像并推到 ghcr.io，服务器 podman compose pull 即可更新
+  # main 分支：构建全栈镜像并推到 Docker Hub，服务器 podman compose pull 即可更新
+  # 需要仓库 Secrets：DOCKERHUB_USERNAME、DOCKERHUB_TOKEN（Access Token，Read & Write）
   image:
     needs: test
     if: github.event_name != 'pull_request'
@@ -53,15 +53,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Resolve image name (ghcr 要求小写)
+      - name: Resolve image name
         id: meta
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: echo "image=docker.io/${DOCKERHUB_USERNAME}/dounai" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - uses: docker/build-push-action@v6
         with:

@@ -138,7 +138,9 @@ export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 
 ## 部署（Podman Compose，唯一支持的部署方式）
 
-两个容器：`dounai`（全栈镜像）+ `postgres`。镜像由 GitHub Actions 在 `main` 分支自动构建并推到 `ghcr.io/cn3shy/dounai`，服务器只做拉取，不需要 Maven / Node。
+两个容器：`dounai`（全栈镜像）+ `postgres`。镜像由 GitHub Actions 在 `main` 分支自动构建并推到 Docker Hub（`docker.io/cn3shy/dounai`），服务器只做拉取，不需要 Maven / Node。
+
+CI 需要仓库 Secrets：`DOCKERHUB_USERNAME`（Docker Hub 用户名）和 `DOCKERHUB_TOKEN`（Access Token，权限 Read & Write）。用户名不是 `cn3shy` 时，除了改这两处 Secrets，还要在服务器 `.env` 里设 `DOUNAI_IMAGE=docker.io/<你的用户名>/dounai`。
 
 ### 1. 准备
 
@@ -148,11 +150,13 @@ cp .env.example .env        # 至少改 DB_PASSWORD；TLS 密码见下一步
 mkdir -p data/certs
 ```
 
-仓库是私有时，镜像也是私有的，服务器需要登录一次：
+镜像仓库设为 public 时，服务器拉取无需登录。设为 private 时需要先登录一次（密码填 Docker Hub **Access Token**，不是账号密码）：
 
 ```bash
-echo "<GitHub PAT，需要 read:packages 权限>" | podman login ghcr.io -u <GitHub 用户名> --password-stdin
+echo "<Docker Hub Access Token，Read & Write 权限>" | podman login docker.io -u <Docker Hub 用户名> --password-stdin
 ```
+
+注意两点：Docker Hub 免费账号只允许 1 个 private 仓库；未登录拉私有镜像会返回 404 而不是 401，看起来像“镜像不存在”。即使 public 也建议登录一次——匿名拉取限 100 次/6 小时，认证后 200 次/6 小时。
 
 ### 2. TLS 证书（Let's Encrypt + certbot）
 
@@ -199,7 +203,7 @@ podman compose pull && podman compose up -d   # 更新到 main 最新构建
 - 对外 80 → 容器 8088（明文：健康检查 / ACME / 308 跳转 HTTPS），443 → 容器 8443（HTTPS）
 - 数据落在仓库同目录 `./data/postgres`；升级镜像后 `podman compose up -d` 重建容器，数据不丢
 - 证书挂载：`./data/certs` → 容器 `/app/certs`（只读）
-- 本地构建镜像调试：`podman build -t ghcr.io/cn3shy/dounai:latest .`
+- 本地构建镜像调试：`podman build -t docker.io/cn3shy/dounai:latest .`
 
 ### 只跑 HTTP（内网 / 临时演示）
 
