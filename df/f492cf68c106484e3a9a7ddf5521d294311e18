@@ -1,0 +1,19 @@
+dounai/admin/style.css
+  s_368c5abaace843::t_7a8a52caa669e1 1769-1789
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "dff492cf68c106484e3a9a7ddf5521d294311e18",
+  "prompts": {},
+  "sessions": {
+    "s_368c5abaace843": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d325b68b-4a69-4ef3-a00c-6495a81420a1",
+        "model": "deepseek-pansofthk/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
