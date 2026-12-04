@@ -1,0 +1,21 @@
+# Dounai 自托管 SearXNG 配置
+# 官方镜像默认配置 + 打开 JSON API（Dounai 服务端通过 /search?format=json 调用）
+use_default_settings: true
+
+general:
+  instance_name: "dounai-search"
+
+server:
+  # 部署时请改掉这个值（或通过 SEARXNG_SECRET 环境变量覆盖，若你的镜像版本支持）
+  secret_key: "change-me-dounai-search-secret"
+  # 服务端到服务端调用，不需要浏览器防滥用限流
+  limiter: false
+  image_proxy: false
+  # 不暴露到公网：compose 里没有发布端口，仅容器网络内可达
+  bind_address: "0.0.0.0"
+
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json

@@ -17,6 +17,7 @@
 | `/v1/**` | OpenAI / Anthropic 协议网关 |
 | `/admin/api/**` | 操作台接口 |
 | `/api/chat`、`/api/config` | 豆奶页同源接口（服务端直连厂商，浏览器看不到 Key） |
+| `/api/conversations` | 豆奶页服务端会话（匿名设备 Cookie 隔离） |
 | `/healthz` | 健康检查 |
 
 - 后端：Spring Boot 3.5 / JDK 21，代码在 `server-java/`
@@ -43,8 +44,10 @@ server-java/           Spring Boot 后端
 - **会话归并**：多轮请求自动归并成一条会话线，按来源隔离；被拉黑的会话在网关与豆奶页入口直接拒绝
 - **敏感词屏蔽**：豆奶公开入口的最新一条用户消息命中词库时直接不回复——不请求上游、不建会话、不消耗 token；词库和开关可在操作台设置页维护
 - **豆奶页频率限制**：按 IP 每分钟消息条数上限（默认 10，可在操作台调整，0 = 不限），挡脚本刷 token；超限返回 429
-- **豆奶页面**：访客聊天页，Markdown 渲染、流式输出、思考过程折叠、历史会话存本地；模型选择器只列出「对豆奶页开放」的厂商（只有一个时自动隐藏）
-- **豆奶图片消息**：聊天页支持上传 / 粘贴 / 拖入图片（PNG / JPG / WebP，每条最多 3 张，本地自动压缩到长边 1568px）；图片 Blob 存浏览器 IndexedDB；**只有最近 2 轮用户消息里的图片会发给模型**，更早的替换成 `[图片]` 占位，防止会话越长 token 越爆。对豆奶页开放的厂商需要是视觉模型
+- **豆奶页面**：访客聊天页，Markdown 渲染、流式输出、思考过程折叠；**会话存服务端**，按匿名设备 Cookie 隔离（清除浏览器 Cookie 相当于换新身份），旧版本地会话首次打开时自动导入；模型选择器只列出「对豆奶页开放」的厂商（只有一个时自动隐藏）
+- **长期记忆**：每轮回复后异步让模型把「现有画像 + 最近对话」压缩成用户画像，跨会话注入 system prompt（按匿名设备隔离）；可在操作台开关，关闭后不再注入也不再更新
+- **联网搜索**：豆奶页输入框旁的开关；开启后模型可调用服务端 `web_search` 工具（自托管 SearXNG），搜索结果回填后继续生成。未配置 SearXNG 时开关自动隐藏
+- **豆奶图片消息**：聊天页支持上传 / 粘贴 / 拖入图片（PNG / JPG / WebP，每条最多 3 张，本地自动压缩到长边 1568px）；**只有最近 2 轮用户消息里的图片会发给模型**，更早的替换成 `[图片]` 占位，防止会话越长 token 越爆。对豆奶页开放的厂商需要是视觉模型
 
 ## 本地开发
 
@@ -69,6 +72,13 @@ java -jar server-java/target/dounai-server.jar
 # 豆奶 http://localhost:8088 ；操作台 http://localhost:8088/admin
 ```
 
+可选：本地联调联网搜索（SearXNG）：
+
+```bash
+podman run -d --name searxng -p 8080:8080 -v ./searxng:/etc/searxng:rw docker.io/searxng/searxng:latest
+# 然后在 .env 里设 SEARXNG_BASE_URL=http://127.0.0.1:8080，重启服务后豆奶页出现联网搜索开关
+```
+
 ## 使用
 
 ### 操作台
@@ -83,6 +93,7 @@ java -jar server-java/target/dounai-server.jar
   - AI 厂商：添加 OpenAI 兼容厂商（公开别名、上游模型名、Base URL、API Key、「对豆奶页开放」）
   - 模型单价：按每百万 token 配置输入/输出/缓存读单价，用于花费估算
   - 服务默认值：默认厂商（别名路由的回落目标）、豆奶页频率限制
+  - 长期记忆：每轮回复后异步提取用户画像的开关（开启会多一次小模型调用）
   - 敏感词、管理员密码
 
 ### 调用方接入
@@ -133,7 +144,7 @@ export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 
 ## 部署（Podman Compose，唯一支持的部署方式）
 
-两个容器：`dounai`（全栈镜像）+ `postgres`。镜像推到 Docker Hub（`docker.io/cn3shy/dounai`），服务器只做拉取，不需要 Maven / Node。
+三个容器：`dounai`（全栈镜像）+ `postgres` + `searxng`（联网搜索；不需要可删）。镜像推到 Docker Hub（`docker.io/cn3shy/dounai`），服务器只做拉取，不需要 Maven / Node。
 
 仓库有两个 workflow，职责分开：
 
@@ -148,6 +159,7 @@ CI 需要仓库 Secrets：`DOCKERHUB_USERNAME`（Docker Hub 用户名）和 `DOC
 git clone https://github.com/cn3shy/DouNai.git && cd DouNai
 cp .env.example .env        # 至少改 DB_PASSWORD；TLS 密码见下一步
 mkdir -p data/certs
+# 联网搜索：按需修改 searxng/settings.yml 里的 secret_key（不必对外暴露端口）
 ```
 
 镜像仓库设为 public 时，服务器拉取无需登录。设为 private 时需要先登录一次（密码填 Docker Hub **Access Token**，不是账号密码）：
@@ -216,7 +228,9 @@ podman compose pull && podman compose up -d
 - 证书挂载：`./data/certs` → 容器 `/app/certs`（只读）
 - 本地构建镜像调试：`podman build -t docker.io/cn3shy/dounai:latest .`
 
-> 从人工回复版本升级：迁移会自动把原「AI 自动转发厂商」设为默认厂商，并把其它历史厂商的「对豆奶页开放」关闭；升级后到操作台确认默认厂商与开放列表即可。
+> 从人工回复版本升级：迁移会自动把原「AI 自动转发厂商」设为默认厂商，并把其它历史厂商的「对豆奶页开放」关闭；升级后到操作台确认默认厂商与开放列表即可。豆奶页旧版本地会话会在首次打开时自动导入服务端。
+>
+> 联网搜索通过 compose 内置的 `searxng` 容器提供（无 published 端口，仅容器网络可达）。SearXNG 的上游搜索引擎在部分网络环境可能不可达（如服务器在国内）——搜索失败时模型会收到「搜索没有返回结果」并正常回答，不影响聊天。不需要联网搜索时，删掉 compose 里的 `searxng` 服务与 `SEARXNG_BASE_URL` 环境变量即可，前端开关会自动隐藏。
 
 ### 只跑 HTTP（内网 / 临时演示）
 

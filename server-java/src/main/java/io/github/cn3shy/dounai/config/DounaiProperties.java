@@ -18,13 +18,15 @@ public record DounaiProperties(
 
     /**
      * 豆奶聊天页站点：前端页面 + 同源 /api/chat。单进程单端口，不再有独立监听。
-     * timeoutMs 是豆奶请求的挂起上限：访客不该等 3 分钟，取它与全局默认值的较小者。
+     * searchBaseUrl 指向自托管 SearXNG；留空 = 关闭联网搜索。
+     * upstreamBaseUrl / timeoutMs 是人工回复时代的遗留配置，保留以兼容旧 .env。
      */
     public record Page(
             String caller,
             String systemPrompt,
             String upstreamBaseUrl,
-            long timeoutMs) {
+            long timeoutMs,
+            String searchBaseUrl) {
 
         public static final long DEFAULT_TIMEOUT_MS = 90_000;
 

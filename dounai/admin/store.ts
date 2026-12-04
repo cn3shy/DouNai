@@ -179,6 +179,7 @@ function applySettings(s: SettingsInfo): void {
     callerKey: s.callerKey,
     sensitiveWords: s.sensitiveWords,
     sensitiveFilterEnabled: s.sensitiveFilterEnabled,
+    memoryEnabled: s.memoryEnabled,
   };
 }
 
@@ -214,6 +215,7 @@ export async function updateSettings(patch: {
   currentPassword?: string;
   sensitiveWords?: string;
   sensitiveFilterEnabled?: boolean;
+  memoryEnabled?: boolean;
 }): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await api.patchSettings(patch);

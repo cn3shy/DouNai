@@ -55,8 +55,10 @@ dounai:
     caller: ${DOUNAI_PAGE_CALLER:豆奶}
     system-prompt: ${DOUNAI_PAGE_SYSTEM_PROMPT:}
     upstream-base-url: ${DOUNAI_PAGE_UPSTREAM_BASE_URL:}
-    # 豆奶请求挂起上限（毫秒），实际取它与 DEFAULT_TIMEOUT_MS 的较小者
+    # 豆奶请求挂起上限（毫秒）：人工回复时代遗留，保留兼容旧 .env
     timeout-ms: ${DOUNAI_PAGE_TIMEOUT_MS:90000}
+    # 自托管 SearXNG 地址（如 http://searxng:8080）；留空 = 关闭联网搜索
+    search-base-url: ${SEARXNG_BASE_URL:}
 
 logging:
   level:

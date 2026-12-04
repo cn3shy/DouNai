@@ -13,6 +13,8 @@ const pwdMsg = ref('');
 const sensitiveWords = ref(state.settings?.sensitiveWords ?? '');
 const sensitiveEnabled = ref(state.settings?.sensitiveFilterEnabled ?? true);
 const sensitiveMsg = ref('');
+const memoryEnabled = ref(state.settings?.memoryEnabled ?? true);
+const memoryMsg = ref('');
 const keyMsg = ref('');
 const keyCopied = ref(false);
 const configMsg = ref('');
@@ -94,6 +96,14 @@ async function saveSensitive(): Promise<void> {
     sensitiveFilterEnabled: sensitiveEnabled.value,
   });
   sensitiveMsg.value = res.ok ? '已保存 ✓' : (res.error ?? '保存失败');
+  busy.value = false;
+}
+
+async function saveMemory(): Promise<void> {
+  busy.value = true;
+  memoryMsg.value = '';
+  const res = await updateSettings({ memoryEnabled: memoryEnabled.value });
+  memoryMsg.value = res.ok ? '已保存 ✓' : (res.error ?? '保存失败');
   busy.value = false;
 }
 
@@ -201,6 +211,20 @@ onMounted(() => void refreshPrices());
         <p class="note muted">
           只作用于豆奶 <code>/api/chat</code>；通过 dounai Key 接入的 OpenAI / Anthropic 协议不受影响。
           命中后不请求上游、不创建会话、不消耗 token。
+        </p>
+
+        <h3>长期记忆</h3>
+        <label class="check-row">
+          <input v-model="memoryEnabled" type="checkbox" />
+          每轮回复后异步提取用户画像，跨会话记住（按匿名设备隔离）
+        </label>
+        <div class="key-form">
+          <button class="primary-btn" :disabled="busy" @click="saveMemory">保存</button>
+        </div>
+        <p v-if="memoryMsg" class="note">{{ memoryMsg }}</p>
+        <p class="note muted">
+          开启后每轮对话会多一次小模型调用（输出上限 400 token）用于更新记忆画像；
+          画像随 system prompt 注入豆奶页的对话。关闭后不再注入也不再更新，已有画像保留在数据库里。
         </p>
 
         <h3>修改管理员密码</h3>

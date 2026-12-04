@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { copyText } from '../clipboard';
-import { objectUrlOf } from '../images';
 import { renderMarkdown } from '../markdown';
 import type { ChatMessage } from '../types';
 
@@ -60,12 +59,12 @@ async function onBubbleClick(event: MouseEvent): Promise<void> {
         <template v-else-if="message.role === 'user'">
           <div v-if="message.images?.length" class="msg-images">
             <img
-              v-for="image in message.images"
-              :key="image.id"
-              :src="objectUrlOf(image)"
+              v-for="(src, index) in message.images"
+              :key="index"
+              :src="src"
               alt="图片"
               loading="lazy"
-              @click.stop="openImage(objectUrlOf(image))"
+              @click.stop="openImage(src)"
             />
           </div>
           {{ message.content }}

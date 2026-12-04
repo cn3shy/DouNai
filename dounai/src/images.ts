@@ -1,5 +1,3 @@
-import type { ImageAttachment } from './types';
-
 /** 每条消息最多携带的图片数（与后端 DounaiController.MAX_IMAGES_PER_MESSAGE 一致）。 */
 export const MAX_IMAGES_PER_MESSAGE = 3;
 
@@ -40,17 +38,17 @@ async function compress(file: File): Promise<Blob | null> {
   }
 }
 
-/** 文件 → 压缩后的附件。不支持的类型抛异常（调用方负责提示）。 */
-export async function fileToAttachment(file: File): Promise<ImageAttachment> {
+/** 文件 → 压缩后的 data URI。不支持的类型抛异常（调用方负责提示）。 */
+export async function fileToDataUrl(file: File): Promise<{ id: string; dataUrl: string }> {
   if (!isAcceptedImage(file)) {
     throw new Error('只支持 PNG / JPG / WebP 图片');
   }
   const blob = await compress(file);
   if (blob === null) throw new Error('图片处理失败，换一张试试');
-  return { id: uid(), blob };
+  return { id: uid(), dataUrl: await blobToDataUrl(blob) };
 }
 
-/** Blob → data URL（发送给后端时按需生成）。 */
+/** Blob → data URL。 */
 export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -58,10 +56,4 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
     reader.onerror = () => { reject(new Error('读取图片失败')); };
     reader.readAsDataURL(blob);
   });
-}
-
-/** 生成展示用 object URL（幂等）。 */
-export function objectUrlOf(image: ImageAttachment): string {
-  if (image.url === undefined) image.url = URL.createObjectURL(image.blob);
-  return image.url;
 }

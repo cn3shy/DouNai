@@ -1,8 +1,16 @@
 import { computed, reactive, ref } from 'vue';
-import { StreamError, fetchModels, streamChat, type ModelOption } from './api';
-import { blobToDataUrl } from './images';
-import { cleanupConversation, loadConversations, saveConversations } from './storage';
-import type { ChatMessage, Conversation, ImageAttachment, PayloadMessage } from './types';
+import {
+  StreamError,
+  deleteConversationApi,
+  fetchConfig,
+  fetchConversation,
+  fetchConversations,
+  importConversations,
+  streamChat,
+  type ModelOption,
+} from './api';
+import { clearLegacyConversations, loadLegacyConversations } from './storage';
+import type { ChatMessage, Conversation, PendingImage } from './types';
 
 interface ChatState {
   conversations: Conversation[];
@@ -11,13 +19,17 @@ interface ChatState {
   model: string;
   /** 豆奶页可选模型；空 = 隐藏选择器（后端没配厂商）。 */
   models: ModelOption[];
+  /** 后端配置了 SearXNG 时开放联网搜索。 */
+  webSearchAvailable: boolean;
+  webSearch: boolean;
 }
 
-/** 每条消息最多重试次数，超过后前端与后端都会拒绝再次生成。 */
+/** 每条消息最多重试次数，超过后前端会拒绝再次生成。 */
 export const MAX_RETRIES = 3;
 
-/** 访客选的模型别名记在 localStorage，跨会话沿用。 */
+/** 访客选的模型别名记在 localStorage，新一轮对话沿用。 */
 const LS_MODEL = 'dounai.model';
+const LS_WEB_SEARCH = 'dounai.websearch';
 
 /** 全局轻提示，由 App.vue 渲染为 toast。 */
 export const notice = ref('');
@@ -36,148 +48,215 @@ export const state = reactive<ChatState>({
   streaming: false,
   model: '',
   models: [],
+  webSearchAvailable: false,
+  webSearch: false,
 });
-
-/** 启动时恢复本地会话（图片 Blob 在 IndexedDB 里，读取是异步的）。 */
-export async function initConversations(): Promise<void> {
-  const conversations = await loadConversations();
-  state.conversations.push(...conversations);
-}
 
 export const currentConversation = computed<Conversation | null>(() =>
   state.conversations.find((c) => c.id === state.currentId) ?? null);
 
 let abortCtl: AbortController | null = null;
 
-function persist(): void {
-  saveConversations(state.conversations);
-}
-
 function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+/** 每个会话一个服务端 id；新会话在首次发送后由响应头回填。 */
+const PENDING_ID = '';
+
+function readStored(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* 隐私模式等场景下不可写，忽略 */
+  }
+}
+
+/**
+ * 启动：拉模型列表与历史会话；若本地还有旧版（localStorage + IndexedDB）会话
+ * 且服务端为空，一次性导入并清理旧数据。
+ */
+export async function initConversations(): Promise<void> {
+  const config = await fetchConfig();
+  state.models = config.models;
+  state.webSearchAvailable = config.webSearch;
+  state.webSearch = config.webSearch && readStored(LS_WEB_SEARCH) === '1';
+
+  const saved = readStored(LS_MODEL);
+  state.model = config.models.some((m) => m.alias === saved)
+    ? saved
+    : (config.models[0]?.alias ?? '');
+
+  let list = await fetchConversations();
+  if (list.length === 0) {
+    const legacy = await loadLegacyConversations();
+    if (legacy.length > 0) {
+      try {
+        await importConversations(legacy);
+        await clearLegacyConversations();
+        list = await fetchConversations();
+      } catch {
+        /* 迁移失败保留旧数据，下次启动再试 */
+      }
+    }
+  }
+  state.conversations = list.map((summary) => ({
+    id: summary.id,
+    title: summary.title,
+    model: summary.model,
+    createdAt: summary.createdAt,
+    updatedAt: summary.updatedAt,
+    lastMessage: summary.lastMessage,
+    messages: [],
+    loaded: false,
+  }));
 }
 
 export function newChat(): void {
   state.currentId = null;
 }
 
-export function selectConversation(id: string): void {
+export async function selectConversation(id: string): Promise<void> {
   state.currentId = id;
+  const conversation = state.conversations.find((c) => c.id === id);
+  if (conversation === undefined) return;
+  if (conversation.model !== '' && state.models.some((m) => m.alias === conversation.model)) {
+    state.model = conversation.model;
+  }
+  if (conversation.loaded) return;
+  try {
+    const detail = await fetchConversation(id);
+    conversation.title = detail.title;
+    conversation.model = detail.model;
+    conversation.createdAt = detail.createdAt;
+    conversation.updatedAt = detail.updatedAt;
+    conversation.messages = detail.messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+      reasoning: message.reasoning === '' ? undefined : message.reasoning,
+      images: message.images.length === 0 ? undefined : message.images,
+    }));
+    conversation.loaded = true;
+    if (detail.model !== '' && state.models.some((m) => m.alias === detail.model)) {
+      state.model = detail.model;
+    }
+  } catch (error) {
+    showNotice(error instanceof Error ? error.message : '会话加载失败');
+  }
 }
 
 export function selectModel(alias: string): void {
   state.model = alias;
-  try {
-    localStorage.setItem(LS_MODEL, alias);
-  } catch {
-    /* 隐私模式等场景下不可写，忽略 */
+  writeStored(LS_MODEL, alias);
+  const conversation = currentConversation.value;
+  if (conversation !== null) conversation.model = alias;
+}
+
+export function toggleWebSearch(): void {
+  if (!state.webSearchAvailable) return;
+  state.webSearch = !state.webSearch;
+  writeStored(LS_WEB_SEARCH, state.webSearch ? '1' : '0');
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  if (id !== PENDING_ID) {
+    try {
+      await deleteConversationApi(id);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : '删除失败');
+      return;
+    }
+  }
+  state.conversations = state.conversations.filter((c) => c.id !== id);
+  if (state.currentId === id) state.currentId = null;
+}
+
+function touch(conversation: Conversation): void {
+  conversation.updatedAt = Date.now();
+  const index = state.conversations.indexOf(conversation);
+  if (index > 0) {
+    state.conversations.splice(index, 1);
+    state.conversations.unshift(conversation);
   }
 }
 
-export function deleteConversation(id: string): void {
-  const conversation = state.conversations.find((c) => c.id === id);
-  state.conversations = state.conversations.filter((c) => c.id !== id);
-  if (state.currentId === id) state.currentId = null;
-  persist();
-  if (conversation !== undefined) cleanupConversation(conversation);
+function lastUser(conversation: Conversation): ChatMessage | null {
+  for (let i = conversation.messages.length - 1; i >= 0; i--) {
+    if (conversation.messages[i]!.role === 'user') return conversation.messages[i]!;
+  }
+  return null;
 }
 
-function createConversation(): Conversation {
-  const conversation: Conversation = {
-    id: uid(),
-    title: '新对话',
-    createdAt: Date.now(),
-    messages: [],
-  };
-  state.conversations.unshift(conversation);
-  state.currentId = conversation.id;
-  // 必须返回响应式数组中的代理对象：局部持有的原始对象写入不触发 Vue 更新，
-  // 首条消息的流式回复会一直空白到重新生成
-  return state.conversations[0]!;
+function sameImages(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 /**
- * 只发送会话内容；人设提示词由后端 /api/chat 统一注入，前端不持有。
- * 图片窗口：只有最近 2 轮用户消息把图片发给模型（后端同样会截断，双保险），
- * 更早的图片换成 [图片] 占位。
+ * 发送一条消息：消息与上下文都存服务端；这里只把新消息和模型选择发过去。
+ * 返回 false 表示没有发送（空内容 / 正在流式 / 重复内容）。
  */
-const IMAGE_WINDOW_TURNS = 2;
-
-async function buildPayloadMessages(conversation: Conversation): Promise<PayloadMessage[]> {
-  // 从后往前数第几条用户消息
-  const userIndexFromEnd = new Map<number, number>();
-  let turn = 0;
-  for (let i = conversation.messages.length - 1; i >= 0; i--) {
-    const message = conversation.messages[i]!;
-    if (message.role !== 'user') continue;
-    turn++;
-    userIndexFromEnd.set(i, turn);
-  }
-
-  const messages: PayloadMessage[] = [];
-  for (let i = 0; i < conversation.messages.length; i++) {
-    const message = conversation.messages[i]!;
-    if (message.error || (message.content === '' && (message.images?.length ?? 0) === 0)) continue;
-    const inWindow = message.role === 'user' && (userIndexFromEnd.get(i) ?? 0) <= IMAGE_WINDOW_TURNS;
-    const images = inWindow ? message.images : undefined;
-    if (images === undefined || images.length === 0) {
-      messages.push({ role: message.role, content: message.content });
-      continue;
-    }
-    // 带 vision 部件的消息：文本 + 图片按顺序
-    const parts: Extract<PayloadMessage['content'], Array<unknown>> = [];
-    if (message.content !== '') parts.push({ type: 'text', text: message.content });
-    for (const image of images) {
-      parts.push({ type: 'image_url', image_url: { url: await blobToDataUrl(image.blob) } });
-    }
-    messages.push({ role: message.role, content: parts });
-  }
-  return messages;
-}
-
-export async function send(text: string, images?: ImageAttachment[]): Promise<boolean> {
+export async function send(text: string, images?: PendingImage[]): Promise<boolean> {
   const trimmed = text.trim();
-  const attached = images ?? [];
-  if ((trimmed === '' && attached.length === 0) || state.streaming) return false;
+  const dataUrls = (images ?? []).map((image) => image.dataUrl);
+  if ((trimmed === '' && dataUrls.length === 0) || state.streaming) return false;
 
   let conversation = currentConversation.value;
-  if (conversation === null) conversation = createConversation();
-
-  // 拦截重复内容：不允许与上一条用户消息完全相同（文本与图片都相同）
-  for (let i = conversation.messages.length - 1; i >= 0; i--) {
-    const message = conversation.messages[i]!;
-    if (message.role === 'user') {
-      const sameText = message.content === trimmed;
-      const lastImages = message.images ?? [];
-      const sameImages = attached.length === lastImages.length
-        && attached.every((image, index) => image.id === lastImages[index]!.id);
-      if (sameText && sameImages) {
-        showNotice('不能重复发送相同的内容');
-        return false;
-      }
-      break;
-    }
+  if (conversation === null) {
+    conversation = {
+      id: PENDING_ID,
+      title: '',
+      model: state.model,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      messages: [],
+      loaded: true,
+    };
+    state.conversations.unshift(conversation);
+    state.currentId = conversation.id;
   }
 
-  const isFirst = conversation.messages.length === 0;
+  const previous = lastUser(conversation);
+  if (previous !== null && previous.content === trimmed
+      && sameImages(previous.images ?? [], dataUrls)) {
+    showNotice('不能重复发送相同的内容');
+    return false;
+  }
+
   conversation.messages.push({
     role: 'user',
     content: trimmed,
-    images: attached.length > 0 ? attached : undefined,
+    images: dataUrls.length > 0 ? dataUrls : undefined,
   });
-  if (isFirst) {
-    conversation.title = (trimmed === '' ? '[图片]' : trimmed).replace(/\s+/g, ' ').slice(0, 20);
-  }
-  persist();
+  if (conversation.title === '') conversation.title = ConversationTitle(trimmed);
+  conversation.lastMessage = trimmed === '' ? '[图片]' : trimmed;
+  touch(conversation);
 
-  await generate(conversation);
+  await generate(conversation, false, trimmed, dataUrls);
   return true;
 }
 
-async function generate(conversation: Conversation): Promise<void> {
+function ConversationTitle(content: string): string {
+  const normalized = content.replace(/\s+/g, ' ').trim();
+  if (normalized === '') return '[图片]';
+  return Array.from(normalized).slice(0, 20).join('');
+}
+
+async function generate(
+  conversation: Conversation,
+  regenerate: boolean,
+  content: string,
+  images: string[],
+): Promise<void> {
   conversation.messages.push({ role: 'assistant', content: '', reasoning: '' });
-  // 必须从 reactive 数组取回代理对象：直接持有原始对象引用的写入
-  // 不会触发 Vue 的依赖更新，界面会一直空白到流结束
+  // 必须从 reactive 数组取回代理对象：直接持有原始对象引用的写入不会触发 Vue 更新
   const placeholder = conversation.messages[conversation.messages.length - 1]!;
 
   state.streaming = true;
@@ -185,19 +264,31 @@ async function generate(conversation: Conversation): Promise<void> {
   const controller = abortCtl;
 
   try {
-    const result = await streamChat(await buildPayloadMessages(conversation), state.model, {
-      onDelta(content, reasoning) {
-        placeholder.content = content;
-        placeholder.reasoning = reasoning;
+    const outcome = await streamChat({
+      conversationId: conversation.id === PENDING_ID ? undefined : conversation.id,
+      content: regenerate ? undefined : content,
+      images: regenerate ? undefined : images,
+      model: state.model,
+      regenerate,
+      webSearch: state.webSearch && state.webSearchAvailable,
+    }, {
+      onDelta(nextContent, nextReasoning) {
+        placeholder.content = nextContent;
+        placeholder.reasoning = nextReasoning;
       },
     }, controller.signal);
+
+    if (outcome.conversationId !== '' && conversation.id === PENDING_ID) {
+      conversation.id = outcome.conversationId;
+      if (state.currentId === PENDING_ID) state.currentId = outcome.conversationId;
+    }
+
     // 敏感词拦截：不展示任何回复，连占位消息一起移除
-    if (result === 'blocked') {
+    if (outcome.status === 'blocked') {
       const index = conversation.messages.indexOf(placeholder);
       if (index >= 0) conversation.messages.splice(index, 1);
       state.streaming = false;
       abortCtl = null;
-      persist();
       showNotice('内容已拦截，未回复');
       return;
     }
@@ -225,11 +316,12 @@ function finish(conversation: Conversation, placeholder: ChatMessage, errorMessa
     placeholder.errorMsg = '上游没有返回任何内容,请检查模型名是否正确。';
     delete placeholder.content;
     delete placeholder.reasoning;
+  } else {
+    conversation.lastMessage = placeholder.content;
+    touch(conversation);
   }
   state.streaming = false;
   abortCtl = null;
-  persist();
-  void conversation;
 }
 
 export function stop(): void {
@@ -244,35 +336,16 @@ export function regenerate(): void {
     && conversation.messages[conversation.messages.length - 1]!.role === 'assistant') {
     conversation.messages.pop();
   }
-  if (conversation.messages.length === 0) {
-    persist();
+  const target = lastUser(conversation);
+  if (target === null) return;
+  if (conversation.id === PENDING_ID) {
+    showNotice('消息还没有发送成功，请重新发送');
     return;
   }
-  // 剩余的最后一条必为用户消息：在其上累计重试次数并限制上限
-  const target = conversation.messages[conversation.messages.length - 1]!;
-  if (target.role !== 'user') return;
   if ((target.retries ?? 0) >= MAX_RETRIES) {
     showNotice(`每条消息最多重试 ${MAX_RETRIES} 次`);
     return;
   }
   target.retries = (target.retries ?? 0) + 1;
-  persist();
-  void generate(conversation);
-}
-
-/** 启动时拉可选模型列表；记忆里选过的仍可用就恢复它。 */
-export async function loadModel(): Promise<void> {
-  const models = await fetchModels();
-  state.models = models;
-  let saved = '';
-  try {
-    saved = localStorage.getItem(LS_MODEL) ?? '';
-  } catch {
-    /* ignore */
-  }
-  if (models.some((m) => m.alias === saved)) {
-    state.model = saved;
-  } else if (models.length > 0) {
-    state.model = models[0]!.alias;
-  }
+  void generate(conversation, true, '', []);
 }

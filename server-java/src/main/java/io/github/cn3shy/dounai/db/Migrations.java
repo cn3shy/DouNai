@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class Migrations {
-    public static final int SCHEMA_VERSION = 4;
+    public static final int SCHEMA_VERSION = 6;
 
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
@@ -189,6 +189,44 @@ public class Migrations {
             );
 
             DELETE FROM settings WHERE key IN ('auto_forward_enabled', 'model_name');
+            """,
+
+            // v5：豆奶页会话上服务端（匿名设备标识隔离，不做账号体系）。
+            // images 存 data URI 的 JSON 数组；reasoning 存思考过程，刷新后仍可折叠展示。
+            """
+            CREATE TABLE IF NOT EXISTS conversations (
+              id         TEXT PRIMARY KEY,
+              device_id  TEXT NOT NULL,
+              title      TEXT NOT NULL DEFAULT '',
+              model      TEXT NOT NULL DEFAULT '',
+              created_at BIGINT NOT NULL,
+              updated_at BIGINT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS conversation_messages (
+              seq             BIGSERIAL UNIQUE,
+              id              TEXT PRIMARY KEY,
+              conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+              role            TEXT NOT NULL,
+              content         TEXT NOT NULL,
+              reasoning       TEXT NOT NULL DEFAULT '',
+              images          TEXT NOT NULL DEFAULT '[]',
+              created_at      BIGINT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_conversations_device
+              ON conversations(device_id, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_conversation_messages_conv
+              ON conversation_messages(conversation_id, created_at, seq);
+            """,
+
+            // v6：长期记忆（按匿名设备标识隔离，跨会话注入 system prompt）
+            """
+            CREATE TABLE IF NOT EXISTS device_memory (
+              device_id  TEXT PRIMARY KEY,
+              profile    TEXT NOT NULL DEFAULT '',
+              updated_at BIGINT NOT NULL
+            );
             """,
     };
 }

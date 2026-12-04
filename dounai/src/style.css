@@ -707,7 +707,8 @@ details.reasoning .reasoning-body { padding: 4px 0 6px; line-height: 1.7; white-
   background: var(--danger-text);
 }
 
-.btn-attach {
+.btn-attach,
+.btn-websearch {
   flex-shrink: 0;
   width: 34px;
   height: 38px;
@@ -721,12 +722,26 @@ details.reasoning .reasoning-body { padding: 4px 0 6px; line-height: 1.7; white-
   justify-content: center;
 }
 
-.btn-attach:hover {
+.btn-attach:hover,
+.btn-websearch:hover {
   background: var(--brand-soft);
   color: var(--brand);
 }
 
-.btn-attach svg {
+.btn-attach svg,
+.btn-websearch svg {
   width: 18px;
   height: 18px;
+}
+
+.btn-websearch.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.btn-websearch:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+  color: var(--text-3);
 }

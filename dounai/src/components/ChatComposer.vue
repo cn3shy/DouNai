@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue';
-import { MAX_IMAGES_PER_MESSAGE, fileToAttachment, objectUrlOf } from '../images';
+import { MAX_IMAGES_PER_MESSAGE, fileToDataUrl } from '../images';
 import { notice } from '../store';
-import type { ImageAttachment } from '../types';
+import type { PendingImage } from '../types';
 
-const props = defineProps<{ streaming: boolean }>();
-const emit = defineEmits<{ send: [text: string, images: ImageAttachment[]]; stop: [] }>();
+const props = defineProps<{
+  streaming: boolean;
+  webSearch: boolean;
+  webSearchAvailable: boolean;
+}>();
+const emit = defineEmits<{
+  send: [text: string, images: PendingImage[]];
+  stop: [];
+  'toggle-web-search': [];
+}>();
 
 const text = ref('');
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
-const pending = ref<ImageAttachment[]>([]);
+const pending = ref<PendingImage[]>([]);
 const dragOver = ref(false);
 
 function autosize(): void {
@@ -44,7 +52,7 @@ async function addFiles(files: File[] | FileList): Promise<void> {
       return;
     }
     try {
-      pending.value.push(await fileToAttachment(file));
+      pending.value.push(await fileToDataUrl(file));
     } catch (error) {
       notice.value = error instanceof Error ? error.message : '图片处理失败';
     }
@@ -53,10 +61,7 @@ async function addFiles(files: File[] | FileList): Promise<void> {
 
 function removeImage(id: string): void {
   const index = pending.value.findIndex((image) => image.id === id);
-  if (index >= 0) {
-    const [removed] = pending.value.splice(index, 1);
-    if (removed?.url !== undefined) URL.revokeObjectURL(removed.url);
-  }
+  if (index >= 0) pending.value.splice(index, 1);
 }
 
 function send(): void {
@@ -111,7 +116,7 @@ defineExpose({ fill, focus });
   >
     <div v-if="pending.length > 0" class="composer-attachments">
       <div v-for="image in pending" :key="image.id" class="attachment">
-        <img :src="objectUrlOf(image)" alt="待发送图片" />
+        <img :src="image.dataUrl" alt="待发送图片" />
         <button class="attachment-remove" title="移除" @click="removeImage(image.id)">×</button>
       </div>
     </div>
@@ -119,6 +124,21 @@ defineExpose({ fill, focus });
       <button class="btn-attach" title="上传图片（PNG / JPG / WebP，最多 3 张）" @click="fileInput?.click()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+        </svg>
+      </button>
+      <button
+        class="btn-websearch"
+        :class="{ active: webSearch }"
+        :disabled="!webSearchAvailable"
+        :title="webSearchAvailable
+          ? (webSearch ? '联网搜索：开（点击关闭）' : '联网搜索：关（点击开启）')
+          : '未配置联网搜索'"
+        @click="$emit('toggle-web-search')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M2 12h20" />
+          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
         </svg>
       </button>
       <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden @change="addFiles(fileInput?.files ?? [])" />

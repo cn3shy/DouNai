@@ -1,27 +1,60 @@
-import type { PayloadMessage } from './types';
+export interface ModelOption {
+  alias: string;
+  label: string;
+}
+
+export interface AppConfig {
+  models: ModelOption[];
+  /** 后端配置了 SearXNG 时开放联网搜索。 */
+  webSearch: boolean;
+}
 
 export interface StreamHandlers {
   onDelta(content: string, reasoning: string): void;
 }
 
-export type StreamResult = 'ok' | 'blocked';
+export type StreamStatus = 'ok' | 'blocked';
 
-/** 服务端在 SSE 流里明确给出的失败原因（上游失败等），区别于网络层错误。 */
+export interface StreamOutcome {
+  status: StreamStatus;
+  /** 服务端新建的会话 id（仅新会话时返回）。 */
+  conversationId: string;
+}
+
+/** 服务端在 SSE 流里明确给出的失败原因，区别于网络层错误。 */
 export class StreamError extends Error {}
 
-/** 同源 /api/chat；服务端负责选厂商与注入 Key，这里带上访客选的模型别名。 */
+export interface ChatRequest {
+  conversationId?: string;
+  content?: string;
+  images?: string[];
+  model?: string;
+  regenerate?: boolean;
+  webSearch?: boolean;
+}
+
+/** 同源 /api/chat：会话存服务端，这里只发本条消息与模型选择。 */
 export async function streamChat(
-  messages: PayloadMessage[],
-  model: string,
+  request: ChatRequest,
   handlers: StreamHandlers,
   signal: AbortSignal,
-): Promise<StreamResult> {
+): Promise<StreamOutcome> {
+  const body: Record<string, unknown> = {};
+  if (request.conversationId) body.conversationId = request.conversationId;
+  if (request.content) body.content = request.content;
+  if (request.images && request.images.length > 0) body.images = request.images;
+  if (request.model) body.model = request.model;
+  if (request.regenerate) body.regenerate = true;
+  if (request.webSearch) body.web_search = true;
+
   const response = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(model === '' ? { messages } : { messages, model }),
+    body: JSON.stringify(body),
     signal,
   });
+
+  const conversationId = response.headers.get('X-Dounai-Conversation') ?? '';
 
   // 服务端敏感词拦截：静默丢弃本轮回复
   if (response.headers.get('X-Dounai-Blocked') === '1') {
@@ -30,14 +63,14 @@ export async function streamChat(
     } catch {
       /* 忽略取消流的异常 */
     }
-    return 'blocked';
+    return { status: 'blocked', conversationId };
   }
 
   if (!response.ok || response.body === null) {
     let message = `请求失败(${response.status})`;
     try {
-      const body = (await response.json()) as { error?: { message?: string } };
-      message = body.error?.message || message;
+      const payload = (await response.json()) as { error?: { message?: string } };
+      message = payload.error?.message || message;
     } catch {
       /* 保留默认 */
     }
@@ -72,7 +105,7 @@ export async function streamChat(
       } catch {
         continue;
       }
-      // 网关在流里回的错误帧（超时 / 自动转发失败）：带着服务端原因直接抛出
+      // 网关在流里回的错误帧：带着服务端原因直接抛出
       const serverError = data.error?.message;
       if (typeof serverError === 'string' && serverError !== '') {
         throw new StreamError(serverError);
@@ -91,35 +124,103 @@ export async function streamChat(
       }
     }
   }
-  return 'ok';
+  return { status: 'ok', conversationId };
 }
 
-export interface ModelOption {
-  alias: string;
-  label: string;
-}
+// ---------------------------------------------------------------- 配置 / 会话
 
-/** 豆奶页可选模型列表；空数组 = 后端没配厂商，隐藏选择器。 */
-export async function fetchModels(): Promise<ModelOption[]> {
+export async function fetchConfig(): Promise<AppConfig> {
   try {
     const response = await fetch('/api/config');
-    if (!response.ok) return [];
-    const body = (await response.json()) as { models?: unknown };
-    if (!Array.isArray(body.models)) return [];
+    if (!response.ok) return { models: [], webSearch: false };
+    const body = (await response.json()) as { models?: unknown; webSearch?: unknown };
     const models: ModelOption[] = [];
-    for (const item of body.models) {
-      if (item && typeof item === 'object') {
-        const record = item as { alias?: unknown; label?: unknown };
-        if (typeof record.alias === 'string' && record.alias !== '') {
-          models.push({
-            alias: record.alias,
-            label: typeof record.label === 'string' && record.label !== '' ? record.label : record.alias,
-          });
+    if (Array.isArray(body.models)) {
+      for (const item of body.models) {
+        if (item && typeof item === 'object') {
+          const record = item as { alias?: unknown; label?: unknown };
+          if (typeof record.alias === 'string' && record.alias !== '') {
+            models.push({
+              alias: record.alias,
+              label: typeof record.label === 'string' && record.label !== '' ? record.label : record.alias,
+            });
+          }
         }
       }
     }
-    return models;
+    return { models, webSearch: body.webSearch === true };
+  } catch {
+    return { models: [], webSearch: false };
+  }
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  model: string;
+  createdAt: number;
+  updatedAt: number;
+  lastMessage: string;
+}
+
+export interface ServerMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  reasoning: string;
+  images: string[];
+  createdAt: number;
+}
+
+export interface ConversationDetail {
+  id: string;
+  title: string;
+  model: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: ServerMessage[];
+}
+
+async function json<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    let message = `请求失败(${response.status})`;
+    try {
+      const body = (await response.json()) as { error?: { message?: string } };
+      message = body.error?.message || message;
+    } catch {
+      /* 保留默认 */
+    }
+    throw new Error(message);
+  }
+  return (await response.json()) as T;
+}
+
+export async function fetchConversations(): Promise<ConversationSummary[]> {
+  try {
+    const body = await json<{ conversations?: ConversationSummary[] }>(await fetch('/api/conversations'));
+    return Array.isArray(body.conversations) ? body.conversations : [];
   } catch {
     return [];
   }
+}
+
+export async function fetchConversation(id: string): Promise<ConversationDetail> {
+  return json<ConversationDetail>(await fetch(`/api/conversations/${encodeURIComponent(id)}`));
+}
+
+export async function deleteConversationApi(id: string): Promise<void> {
+  await json<{ ok: boolean }>(await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  }));
+}
+
+/** 本地旧会话一次性导入；返回导入的会话数。 */
+export async function importConversations(
+  conversations: Array<{ title: string; createdAt: number; messages: Array<{ role: string; content: string; images: string[] }> }>,
+): Promise<number> {
+  const body = await json<{ imported?: number }>(await fetch('/api/conversations/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ conversations }),
+  }));
+  return typeof body.imported === 'number' ? body.imported : 0;
 }

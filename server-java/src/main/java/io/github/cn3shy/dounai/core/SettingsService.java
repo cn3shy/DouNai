@@ -18,6 +18,8 @@ public class SettingsService {
     public static final String DEFAULT_PROVIDER_ID = "auto_forward_provider_id";
     /** 豆奶页每 IP 每分钟消息上限；0 = 不限。 */
     public static final String PAGE_RATE_LIMIT = "page_rate_limit";
+    /** 长期记忆开关；缺省开启。 */
+    public static final String MEMORY_ENABLED = "memory_enabled";
     public static final String SENSITIVE_WORDS = "sensitive_words";
     public static final String SENSITIVE_FILTER_ENABLED = "sensitive_filter_enabled";
 
@@ -101,6 +103,15 @@ public class SettingsService {
 
     public void setSensitiveFilterEnabled(boolean enabled) {
         setSetting(SENSITIVE_FILTER_ENABLED, enabled ? "1" : "0");
+    }
+
+    /** 长期记忆默认开启；只有显式设为 0 才关闭。 */
+    public boolean isMemoryEnabled() {
+        return !"0".equals(getSetting(MEMORY_ENABLED));
+    }
+
+    public void setMemoryEnabled(boolean enabled) {
+        setSetting(MEMORY_ENABLED, enabled ? "1" : "0");
     }
 
     /** 操作台配置的敏感词原文；null/空串表示使用内置默认词库。 */

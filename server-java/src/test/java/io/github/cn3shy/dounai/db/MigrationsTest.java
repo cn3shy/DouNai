@@ -21,7 +21,7 @@ class MigrationsTest {
 
             assertThat(tableNames(db.jdbc())).contains(
                     "threads", "messages", "jobs", "settings", "schema_version", "providers",
-                    "model_prices");
+                    "model_prices", "conversations", "conversation_messages");
             assertThat(columnNames(db.jdbc(), "threads")).contains(
                     "seq", "source_ip", "source_ua", "source_client", "source_fingerprint", "blacklisted");
             assertThat(columnNames(db.jdbc(), "providers")).contains("page_visible");

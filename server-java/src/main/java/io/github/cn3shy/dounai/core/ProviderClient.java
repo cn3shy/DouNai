@@ -145,13 +145,39 @@ public class ProviderClient {
         void onDelta(String contentDelta, String reasoningDelta);
     }
 
-    /** 流式调用的完整结果：正文、思考过程与 usage。 */
-    public record StreamResult(String content, String reasoning, TokenUsage usage) {
+    /** 上游要求的工具调用（流式分片累积后的完整结果）。 */
+    public record ToolCall(String id, String name, String arguments) {
+    }
+
+    /** 流式调用的完整结果：正文、思考过程、usage 与工具调用。 */
+    public record StreamResult(String content, String reasoning, TokenUsage usage, List<ToolCall> toolCalls) {
+        public StreamResult(String content, String reasoning, TokenUsage usage) {
+            this(content, reasoning, usage, List.of());
+        }
+    }
+
+    /** 流内 tool_calls 分片累积器。 */
+    private static final class ToolCallBuilder {
+        String id;
+        String name;
+        final StringBuilder arguments = new StringBuilder();
+
+        ToolCall build(int index) {
+            if (name == null || name.isBlank()) return null;
+            String callId = id == null || id.isBlank() ? "call_" + index : id;
+            return new ToolCall(callId, name, arguments.toString());
+        }
     }
 
     public ProviderResult callProvider(Provider provider, Prompt prompt, long timeoutMs, AbortHandle abort) {
+        return callProvider(provider, prompt, timeoutMs, abort, -1);
+    }
+
+    /** maxTokens > 0 时在请求体里带 max_tokens（记忆提取等内部调用用）。 */
+    public ProviderResult callProvider(Provider provider, Prompt prompt, long timeoutMs, AbortHandle abort,
+                                       int maxTokens) {
         long budget = timeoutMs > 0 ? timeoutMs : PROVIDER_TIMEOUT_MS;
-        HttpRequest request = request(provider, prompt, false)
+        HttpRequest request = request(provider, prompt, false, maxTokens)
                 .timeout(Duration.ofMillis(budget))
                 .build();
         CompletableFuture<HttpResponse<String>> future =
@@ -191,6 +217,19 @@ public class ProviderClient {
 
     public StreamResult callProviderStream(Provider provider, Prompt prompt, long timeoutMs,
                                            AbortHandle abort, StreamListener listener) {
+        return stream(provider, providerMessages(prompt), null, timeoutMs, abort, listener);
+    }
+
+    /** 带工具定义的流式调用：messages 为已组装好的 OpenAI 消息列表（含 tool 轮）。 */
+    public StreamResult callProviderStreamWithTools(Provider provider, List<Map<String, Object>> messages,
+                                                    List<Map<String, Object>> tools, long timeoutMs,
+                                                    AbortHandle abort, StreamListener listener) {
+        return stream(provider, messages, tools, timeoutMs, abort, listener);
+    }
+
+    private StreamResult stream(Provider provider, List<Map<String, Object>> messages,
+                                List<Map<String, Object>> tools, long timeoutMs,
+                                AbortHandle abort, StreamListener listener) {
         long budget = timeoutMs > 0 ? timeoutMs : PROVIDER_TIMEOUT_MS;
         AtomicBoolean idleTimedOut = new AtomicBoolean(false);
         ScheduledFuture<?>[] idleTask = new ScheduledFuture<?>[1];
@@ -202,7 +241,7 @@ public class ProviderClient {
             }, budget, TimeUnit.MILLISECONDS);
         };
 
-        HttpRequest request = request(provider, prompt, true).build();
+        HttpRequest request = request(provider, messages, tools, true).build();
         CompletableFuture<HttpResponse<InputStream>> future =
                 http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
         abort.setPending(future);
@@ -246,18 +285,20 @@ public class ProviderClient {
                 JsonNode data = parseOrBadResponse(text);
                 JsonNode message = data.path("choices").path(0).path("message");
                 String content = contentToString(message.get("content"));
-                if (content.trim().isEmpty()) {
-                    throw new ProviderError(ErrorCode.UPSTREAM_EMPTY, "上游返回了空内容");
-                }
                 String reasoning = contentToString(message.get("reasoning_content"));
                 if (reasoning.isEmpty()) reasoning = contentToString(message.get("reasoning"));
+                List<ToolCall> toolCalls = parseToolCalls(message.get("tool_calls"));
+                if (content.trim().isEmpty() && reasoning.isEmpty() && toolCalls.isEmpty()) {
+                    throw new ProviderError(ErrorCode.UPSTREAM_EMPTY, "上游返回了空内容");
+                }
                 if (!reasoning.isEmpty()) listener.onDelta("", reasoning);
-                listener.onDelta(content, "");
-                return new StreamResult(content, reasoning, usageFromJson(data));
+                if (!content.isEmpty()) listener.onDelta(content, "");
+                return new StreamResult(content, reasoning, usageFromJson(data), toolCalls);
             }
 
             StringBuilder content = new StringBuilder();
             StringBuilder reasoning = new StringBuilder();
+            Map<Integer, ToolCallBuilder> toolCalls = new java.util.TreeMap<>();
             TokenUsage usage = TokenUsage.UNKNOWN;
             boolean streamDone = false;
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
@@ -299,6 +340,7 @@ public class ProviderClient {
                             content.append(text);
                             listener.onDelta(text, "");
                         }
+                        accumulateToolCallDeltas(delta.get("tool_calls"), toolCalls);
                     }
                 }
             } catch (ProviderError e) {
@@ -309,10 +351,16 @@ public class ProviderClient {
                         "读取上游流式响应失败：" + sanitize(e.getMessage(), 200));
             }
 
-            if (content.toString().trim().isEmpty()) {
+            List<ToolCall> calls = new java.util.ArrayList<>();
+            for (Map.Entry<Integer, ToolCallBuilder> entry : toolCalls.entrySet()) {
+                ToolCall call = entry.getValue().build(entry.getKey());
+                if (call != null) calls.add(call);
+            }
+            if (content.toString().trim().isEmpty() && reasoning.toString().trim().isEmpty()
+                    && calls.isEmpty()) {
                 throw new ProviderError(ErrorCode.UPSTREAM_EMPTY, "上游返回了空内容");
             }
-            return new StreamResult(content.toString(), reasoning.toString(), usage);
+            return new StreamResult(content.toString(), reasoning.toString(), usage, calls);
         } finally {
             if (idleTask[0] != null) idleTask[0].cancel(false);
             abort.closeBody();
@@ -327,7 +375,45 @@ public class ProviderClient {
         return new ProviderError(ErrorCode.UPSTREAM_ABORTED, "上游调用已中止");
     }
 
+    /** 非流式响应 message.tool_calls（完整数组）。 */
+    private static List<ToolCall> parseToolCalls(JsonNode node) {
+        if (node == null || !node.isArray()) return List.of();
+        List<ToolCall> out = new java.util.ArrayList<>();
+        for (JsonNode item : node) {
+            if (item == null || !item.isObject()) continue;
+            JsonNode function = item.path("function");
+            String name = function.path("name").asText("");
+            if (name.isBlank()) continue;
+            String id = item.path("id").asText("");
+            String arguments = function.path("arguments").isTextual()
+                    ? function.path("arguments").asText() : "";
+            out.add(new ToolCall(id.isBlank() ? "call_" + out.size() : id, name, arguments));
+        }
+        return List.copyOf(out);
+    }
+
+    /** 流式 delta.tool_calls 分片：按 index 累积 id / name / arguments。 */
+    private static void accumulateToolCallDeltas(JsonNode node, Map<Integer, ToolCallBuilder> builders) {
+        if (node == null || !node.isArray()) return;
+        for (JsonNode item : node) {
+            if (item == null || !item.isObject()) continue;
+            int index = item.path("index").isInt() ? item.path("index").asInt() : builders.size();
+            ToolCallBuilder builder = builders.computeIfAbsent(index, key -> new ToolCallBuilder());
+            String id = item.path("id").asText("");
+            if (!id.isBlank()) builder.id = id;
+            JsonNode function = item.path("function");
+            String name = function.path("name").asText("");
+            if (!name.isBlank()) builder.name = name;
+            String arguments = function.path("arguments").asText("");
+            if (!arguments.isEmpty()) builder.arguments.append(arguments);
+        }
+    }
+
     private HttpRequest.Builder request(Provider provider, Prompt prompt, boolean stream) {
+        return request(provider, prompt, stream, -1);
+    }
+
+    private HttpRequest.Builder request(Provider provider, Prompt prompt, boolean stream, int maxTokens) {
         Map<String, Object> body = Json.obj();
         body.put("model", provider.model());
         body.put("messages", providerMessages(prompt));
@@ -336,7 +422,29 @@ public class ProviderClient {
             // OpenAI 标准字段：让流末尾多一帧 usage。不认识的端点会忽略，不影响内容。
             body.put("stream_options", Map.of("include_usage", true));
         }
+        if (maxTokens > 0) {
+            body.put("max_tokens", maxTokens);
+        }
 
+        return HttpRequest.newBuilder(URI.create(provider.baseUrl() + "/chat/completions"))
+                .header("content-type", "application/json")
+                .header("accept", stream ? "text/event-stream" : "application/json")
+                .header("authorization", "Bearer " + provider.apiKey())
+                .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
+    }
+
+    private HttpRequest.Builder request(Provider provider, List<Map<String, Object>> messages,
+                                        List<Map<String, Object>> tools, boolean stream) {
+        Map<String, Object> body = Json.obj();
+        body.put("model", provider.model());
+        body.put("messages", messages);
+        body.put("stream", stream);
+        if (stream) {
+            body.put("stream_options", Map.of("include_usage", true));
+        }
+        if (tools != null && !tools.isEmpty()) {
+            body.put("tools", tools);
+        }
         return HttpRequest.newBuilder(URI.create(provider.baseUrl() + "/chat/completions"))
                 .header("content-type", "application/json")
                 .header("accept", stream ? "text/event-stream" : "application/json")

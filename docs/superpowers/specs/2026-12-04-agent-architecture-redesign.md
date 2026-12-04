@@ -1,7 +1,7 @@
 # 设计：豆奶个人 Agent 架构改造（B 方案）
 
 日期：2026-12-04
-状态：已批准，第 1 期已实现（2026-12-04）
+状态：已批准，第 1-4 期已实现（2026-12-04）
 
 ## 意图与背景
 
@@ -202,3 +202,21 @@
   `dropped`（重启清理）；`model` 列记真实上游模型（计费），`via` 记厂商别名。
 - 升级迁移：原「AI 自动转发厂商」直接成为默认厂商（设置键 `auto_forward_provider_id` 原地改义），
   其它存量厂商的 `page_visible` 置 0；删除 `auto_forward_enabled`、`model_name` 设置键。
+
+## 第 2-4 期实现备注（2026-12-04）
+
+- **第 2 期（会话上服务端）**：`conversations` + `conversation_messages` 两张表；
+  匿名设备标识用 HttpOnly Cookie（`dounai_device`，UUID，400 天）。`/api/chat` 合约改为
+  `{conversationId?, content, images[], model?, regenerate?, web_search?}`，上下文由服务端
+  从会话表组装；新会话 id 通过 `X-Dounai-Conversation` 响应头回传。旧版 localStorage +
+  IndexedDB 会话在首次打开且服务端为空时自动导入（图片转 data URI）。管理端会话记录
+  （threads）仍保留，用于监控与拉黑（设备指纹固定为 `device:<uuid>`）。
+- **第 3 期（长期记忆）**：`device_memory` 表按设备存画像；每轮回复成功后异步调用一次
+  模型把「现有画像 + 最近 8 条消息」压缩为画像（`max_tokens` 400，同设备同时只跑一个）。
+  画像随 system prompt 注入；操作台设置页有「长期记忆」开关（关闭后不注入也不更新）。
+- **第 4 期（工具框架 + 联网搜索）**：`ProviderClient` 支持工具定义与流式 `tool_calls`
+  累积；`ToolAgent` 在服务端执行工具并回填结果（最多 3 轮）；第一个工具是
+  `web_search`（`SearchService` 调自托管 SearXNG `/search?format=json`，5 条结果）。
+  仅当 `SEARXNG_BASE_URL` 配置了才启用，`/api/config` 的 `webSearch` 字段驱动前端开关；
+  豆奶页输入框旁的开关按请求开启（`web_search: true`）。深度思考无需额外机制：
+  在操作台添加一个指向推理模型的厂商别名即可。

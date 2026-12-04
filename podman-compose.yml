@@ -31,6 +31,17 @@ services:
       timeout: 3s
       retries: 10
 
+  # 联网搜索（自托管 SearXNG）。仅在容器网络内可达，不对外发布端口。
+  # 不需要联网搜索时，可删掉本服务并从 dounai 的 environment 里去掉 SEARXNG_BASE_URL。
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: dounai-searxng
+    restart: unless-stopped
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+
   dounai:
     # Docker Hub 用户名不是 cn3shy 时，在 .env 里设 DOUNAI_IMAGE=docker.io/<用户名>/dounai
     image: ${DOUNAI_IMAGE:-docker.io/cn3shy/dounai}:${DOUNAI_TAG:-latest}
@@ -56,12 +67,16 @@ services:
       DEFAULT_TIMEOUT_MS: "180000"
       MODEL_NAME: dounai
       DOUNAI_PAGE_CALLER: 豆奶
+      # 联网搜索：指向上面的 searxng 服务；不想要可删掉这一行（前端开关随之隐藏）
+      SEARXNG_BASE_URL: http://searxng:8080
       JAVA_OPTS: ${JAVA_OPTS:-}
     volumes:
       - ./data/certs:/app/certs:ro
     depends_on:
       postgres:
         condition: service_healthy
+      searxng:
+        condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8088/healthz"]
       interval: 30s

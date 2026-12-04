@@ -81,6 +81,8 @@ export interface SettingsInfo {
   sensitiveWords: string;
   /** 敏感词过滤开关；仅作用于豆奶公开入口 */
   sensitiveFilterEnabled: boolean;
+  /** 长期记忆开关（豆奶页每轮回复后异步提取用户画像） */
+  memoryEnabled: boolean;
 }
 
 /** 请求监控列表项（不含完整请求体，完整内容走详情接口） */

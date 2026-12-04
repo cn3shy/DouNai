@@ -73,10 +73,15 @@ class DounaiIntegrationTest {
         jdbc.update("DELETE FROM messages");
         jdbc.update("DELETE FROM threads");
         jdbc.update("DELETE FROM providers");
+        jdbc.update("DELETE FROM conversation_messages");
+        jdbc.update("DELETE FROM conversations");
+        jdbc.update("DELETE FROM device_memory");
         settings.setDefaultProviderId("");
         settings.setPageRateLimit(1000);
         settings.setSensitiveWordsText("");
         settings.setSensitiveFilterEnabled(true);
+        // 长期记忆默认关闭：异步提取会额外打上游，干扰请求计数断言；记忆用例单独开启
+        settings.setMemoryEnabled(false);
     }
 
     @AfterAll
@@ -138,8 +143,11 @@ class DounaiIntegrationTest {
     }
 
     private static String pageBody(String content) {
-        return Json.stringify(Map.of("messages",
-                List.of(Map.of("role", "user", "content", content))));
+        return Json.stringify(Map.of("content", content));
+    }
+
+    private static String deviceCookie(HttpResponse<?> response) {
+        return response.headers().firstValue("set-cookie").orElse("").split(";")[0];
     }
 
     private static String gatewayBody(String model, String content, boolean stream) {
@@ -151,12 +159,18 @@ class DounaiIntegrationTest {
     }
 
     private HttpResponse<InputStream> pageStream(String body) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url("/api/chat")))
+        return pageStream(body, null);
+    }
+
+    private HttpResponse<InputStream> pageStream(String body, String cookie) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url("/api/chat")))
                 .timeout(Duration.ofSeconds(15))
-                .header("content-type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                .build();
-        return http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).get(10, java.util.concurrent.TimeUnit.SECONDS);
+                .header("content-type", "application/json");
+        if (cookie != null) builder.header("cookie", cookie);
+        return http.sendAsync(builder
+                        .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                        .build(),
+                HttpResponse.BodyHandlers.ofInputStream()).get(10, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     private static void waitUntil(BooleanSupplier condition, long timeoutMs) throws InterruptedException {
@@ -216,6 +230,7 @@ class DounaiIntegrationTest {
 
             HttpResponse<InputStream> response = pageStream(pageBody("你好"));
             assertThat(response.statusCode()).isEqualTo(200);
+            String conversationId = response.headers().firstValue("X-Dounai-Conversation").orElseThrow();
             SseCollector collector = new SseCollector(response.body());
             collector.join();
 
@@ -236,6 +251,144 @@ class DounaiIntegrationTest {
                     "SELECT status, via, model, token_source FROM jobs ORDER BY created_at DESC LIMIT 1");
             assertThat(row.get("status")).isEqualTo("completed");
             assertThat(row.get("via")).isEqualTo("豆奶-Pro");
+
+            // 会话已存服务端，列表可见
+            JsonNode list = Json.parse(call("GET", "/api/conversations", null, deviceCookie(response)).body());
+            assertThat(list.path("conversations").size()).isEqualTo(1);
+            assertThat(list.path("conversations").get(0).path("id").asText()).isEqualTo(conversationId);
+            assertThat(list.path("conversations").get(0).path("title").asText()).isEqualTo("你好");
+        }
+    }
+
+    @Test
+    void pageConversationsAreIsolatedByDeviceAndDeletable() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) -> {
+                MockUpstream.writeSseHead(out);
+                MockUpstream.writeSseData(out, MockUpstream.contentChunk("收到"));
+                out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            });
+            String cookie = login();
+            String providerId = createProvider(cookie, "豆奶-Pro", upstream.base() + "/v1", true);
+            setDefaultProvider(cookie, providerId);
+
+            HttpResponse<InputStream> first = pageStream(pageBody("第一句"));
+            String deviceA = deviceCookie(first);
+            String conversationId = first.headers().firstValue("X-Dounai-Conversation").orElseThrow();
+            new SseCollector(first.body()).join();
+
+            // 同设备详情能看到用户 + 助手两条消息
+            JsonNode detail = Json.parse(call("GET",
+                    "/api/conversations/" + conversationId, null, deviceA).body());
+            assertThat(detail.path("messages").size()).isEqualTo(2);
+            assertThat(detail.path("messages").get(0).path("role").asText()).isEqualTo("user");
+            assertThat(detail.path("messages").get(1).path("content").asText()).isEqualTo("收到");
+
+            // 换设备：列表为空，详情 404
+            HttpResponse<String> listB = call("GET", "/api/conversations", null, null);
+            assertThat(Json.parse(listB.body()).path("conversations").size()).isZero();
+            String deviceB = deviceCookie(listB);
+            assertThat(call("GET", "/api/conversations/" + conversationId, null, deviceB).statusCode())
+                    .isEqualTo(404);
+
+            // 本设备删除后列表清空
+            assertThat(call("DELETE", "/api/conversations/" + conversationId, null, deviceA).statusCode())
+                    .isEqualTo(200);
+            JsonNode list = Json.parse(call("GET", "/api/conversations", null, deviceA).body());
+            assertThat(list.path("conversations").size()).isZero();
+        }
+    }
+
+    @Test
+    void pageImportsLegacyConversations() throws Exception {
+        HttpResponse<String> firstList = call("GET", "/api/conversations", null, null);
+        String device = deviceCookie(firstList);
+        String body = Json.stringify(Map.of("conversations", List.of(Map.of(
+                "title", "旧会话",
+                "messages", List.of(
+                        Map.of("role", "user", "content", "旧消息", "images", List.of()),
+                        Map.of("role", "assistant", "content", "旧回复", "images", List.of()))))));
+        HttpResponse<String> imported = call("POST", "/api/conversations/import", body, device);
+        assertThat(imported.statusCode()).isEqualTo(200);
+        assertThat(Json.parse(imported.body()).path("imported").asInt()).isEqualTo(1);
+
+        JsonNode list = Json.parse(call("GET", "/api/conversations", null, device).body());
+        assertThat(list.path("conversations").size()).isEqualTo(1);
+        assertThat(list.path("conversations").get(0).path("title").asText()).isEqualTo("旧会话");
+    }
+
+    /** 长期记忆：设备画像随 system prompt 注入。 */
+    @Test
+    void pageInjectsLongTermMemory() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) -> {
+                MockUpstream.writeSseHead(out);
+                MockUpstream.writeSseData(out, MockUpstream.contentChunk("记住啦"));
+                out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            });
+            String cookie = login();
+            String providerId = createProvider(cookie, "豆奶-Pro", upstream.base() + "/v1", true);
+            setDefaultProvider(cookie, providerId);
+
+            // 先关记忆发一条拿到设备 Cookie（避免首轮触发异步提取）
+            HttpResponse<InputStream> first = pageStream(pageBody("你好"));
+            String device = deviceCookie(first);
+            new SseCollector(first.body()).join();
+            String deviceId = device.substring(device.indexOf('=') + 1);
+
+            settings.setMemoryEnabled(true);
+            jdbc.update("INSERT INTO device_memory (device_id, profile, updated_at) VALUES (?, ?, ?)"
+                    + " ON CONFLICT (device_id) DO UPDATE SET profile = excluded.profile",
+                    deviceId, "用户叫小明，喜欢咖啡", System.currentTimeMillis());
+
+            HttpResponse<InputStream> second = pageStream(pageBody("我叫什么"), device);
+            new SseCollector(second.body()).join();
+
+            // 异步记忆提取可能也在请求列表里，按对话内容定位本轮请求
+            JsonNode target = null;
+            for (MockUpstream.Req req : upstream.requests()) {
+                if (req.body().contains("我叫什么")) target = Json.parse(req.body());
+            }
+            assertThat(target).isNotNull();
+            String system = target.path("messages").get(0).path("content").asText();
+            assertThat(system).contains("【长期记忆】").contains("小明");
+        }
+    }
+
+    /** 长期记忆：回复成功后异步提取画像落库。 */
+    @Test
+    void pageUpdatesLongTermMemoryAsynchronously() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) -> {
+                JsonNode body = Json.parse(request.body());
+                String system = body.path("messages").get(0).path("content").asText("");
+                if (system.contains("记忆整理器")) {
+                    MockUpstream.writeJson(out, 200, "{\"choices\":[{\"index\":0,"
+                            + "\"message\":{\"role\":\"assistant\",\"content\":\"用户喜欢咖啡\"}}]}");
+                    return;
+                }
+                MockUpstream.writeSseHead(out);
+                MockUpstream.writeSseData(out, MockUpstream.contentChunk("收到"));
+                out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            });
+            String cookie = login();
+            String providerId = createProvider(cookie, "豆奶-Pro", upstream.base() + "/v1", true);
+            setDefaultProvider(cookie, providerId);
+            settings.setMemoryEnabled(true);
+
+            HttpResponse<InputStream> first = pageStream(pageBody("我喜欢咖啡"));
+            String device = deviceCookie(first);
+            new SseCollector(first.body()).join();
+            String deviceId = device.substring(device.indexOf('=') + 1);
+
+            waitUntil(() -> {
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT profile FROM device_memory WHERE device_id = ?", deviceId);
+                return !rows.isEmpty() && String.valueOf(rows.get(0).get("profile")).contains("咖啡");
+            }, 5000);
         }
     }
 

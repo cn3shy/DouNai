@@ -59,14 +59,31 @@ public class GatewayStream {
         String failure(String message);
     }
 
+    /** 一次流式任务：把增量推给 listener，返回完整结果；由调用方决定怎么调上游。 */
+    @FunctionalInterface
+    public interface StreamTask {
+        ProviderClient.StreamResult run(ProviderClient.StreamListener listener, AbortHandle abort);
+    }
+
     /**
      * 直连转发一个流式请求：调用前调用方已完成全部校验（Key、人设、限流、敏感词）。
-     *
-     * @param alias 对外别名（下发帧里的 model 字段）
      */
     public StreamOutcome serve(HttpServletResponse response, ProviderClient client,
                                ProviderStore.Provider provider, ProtocolTypes.Prompt prompt,
                                String alias, ProtocolRenderer renderer) throws IOException {
+        return serve(response, renderer, (listener, abort) ->
+                client.callProviderStream(provider, prompt,
+                        ProviderClient.PROVIDER_TIMEOUT_MS, abort, listener),
+                estimate(prompt));
+    }
+
+    /**
+     * 通用流式任务入口（工具编排等自定义多轮调用使用）。
+     *
+     * @param promptTokens 请求的输入 token 估算，用于收尾帧
+     */
+    public StreamOutcome serve(HttpServletResponse response, ProtocolRenderer renderer,
+                               StreamTask task, int promptTokens) throws IOException {
         response.setStatus(200);
         response.setCharacterEncoding("UTF-8");
         response.setContentType("text/event-stream; charset=utf-8");
@@ -85,14 +102,12 @@ public class GatewayStream {
         StreamOutcome outcome;
         try {
             sse.send(renderer.initial());
-            StreamResult result = client.callProviderStream(provider, prompt,
-                    ProviderClient.PROVIDER_TIMEOUT_MS, abort,
-                    (contentDelta, reasoningDelta) -> {
-                        if (!reasoningDelta.isEmpty()) sse.send(renderer.reasoning(reasoningDelta));
-                        if (!contentDelta.isEmpty()) sse.send(renderer.content(contentDelta));
-                    });
+            StreamResult result = task.run((contentDelta, reasoningDelta) -> {
+                if (!reasoningDelta.isEmpty()) sse.send(renderer.reasoning(reasoningDelta));
+                if (!contentDelta.isEmpty()) sse.send(renderer.content(contentDelta));
+            }, abort);
             for (String frame : renderer.finish(result.content(), result.reasoning(),
-                    result.usage(), estimate(prompt))) {
+                    result.usage(), promptTokens)) {
                 sse.send(frame);
             }
             outcome = new StreamOutcome(true, result.content(), result.reasoning(), result.usage());

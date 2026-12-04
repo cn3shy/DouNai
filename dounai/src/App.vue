@@ -8,7 +8,7 @@ import WelcomeScreen from './components/WelcomeScreen.vue';
 import {
   currentConversation,
   deleteConversation,
-  loadModel,
+  initConversations,
   newChat,
   regenerate,
   selectConversation,
@@ -16,6 +16,7 @@ import {
   send,
   state,
   stop,
+  toggleWebSearch,
 } from './store';
 
 const sidebarOpen = ref(false);
@@ -23,7 +24,7 @@ const composer = ref<InstanceType<typeof ChatComposer> | null>(null);
 const hasMessages = computed(() => (currentConversation.value?.messages.length ?? 0) > 0);
 
 onMounted(() => {
-  void loadModel();
+  void initConversations();
   setTimeout(() => composer.value?.focus(), 100);
 });
 
@@ -41,7 +42,7 @@ function onDelete(id: string): void {
   deleteConversation(id);
 }
 
-async function onSend(text: string, images: import('./types').ImageAttachment[]): Promise<void> {
+async function onSend(text: string, images: import('./types').PendingImage[]): Promise<void> {
   const ok = await send(text, images);
   if (!ok) composer.value?.fill(text);
 }
@@ -83,8 +84,11 @@ function onFill(text: string): void {
       <ChatComposer
         ref="composer"
         :streaming="state.streaming"
+        :web-search="state.webSearch"
+        :web-search-available="state.webSearchAvailable"
         @send="onSend"
         @stop="stop"
+        @toggle-web-search="toggleWebSearch"
       />
     </main>
 

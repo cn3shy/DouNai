@@ -568,12 +568,23 @@ public class AdminController {
             newSensitiveEnabled = node.asBoolean();
         }
 
+        Boolean newMemoryEnabled = null;
+        if (body.has("memoryEnabled")) {
+            JsonNode node = body.get("memoryEnabled");
+            if (node == null || !node.isBoolean()) {
+                return ResponseEntity.status(400).body(Map.of(
+                        "error", "invalid_memory", "message", "长期记忆开关必须是布尔值"));
+            }
+            newMemoryEnabled = node.asBoolean();
+        }
+
         if (newTimeout != null) settings.setSetting(SettingsService.DEFAULT_TIMEOUT_MS, newTimeout);
         if (newPassword != null) settings.setAdminPassword(newPassword);
         if (newDefaultProvider != null) settings.setDefaultProviderId(newDefaultProvider);
         if (newRateLimit != null) settings.setPageRateLimit(newRateLimit);
         if (newSensitiveWords != null) settings.setSensitiveWordsText(newSensitiveWords);
         if (newSensitiveEnabled != null) settings.setSensitiveFilterEnabled(newSensitiveEnabled);
+        if (newMemoryEnabled != null) settings.setMemoryEnabled(newMemoryEnabled);
 
         Map<String, Object> result = settingsPayload();
         result.put("ok", true);
@@ -589,6 +600,7 @@ public class AdminController {
         payload.put("sensitiveWords", settings.getSensitiveWordsText() == null
                 ? "" : settings.getSensitiveWordsText());
         payload.put("sensitiveFilterEnabled", settings.isSensitiveFilterEnabled());
+        payload.put("memoryEnabled", settings.isMemoryEnabled());
         return payload;
     }
 
