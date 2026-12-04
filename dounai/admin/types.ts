@@ -19,6 +19,8 @@ export interface ThreadSummary extends ThreadSource {
   lastMessage: string;
   /** 已拉黑：网关入口直接拒绝该会话的新请求 */
   blacklisted: boolean;
+  /** 豆奶页（匿名设备指纹）或 /v1 网关。 */
+  origin: 'page' | 'gateway';
 }
 
 export interface Message {
@@ -59,6 +61,21 @@ export interface ProviderInput {
   pageVisible?: boolean;
 }
 
+/** 会话内的一次请求（时间线用；完整请求体按需走请求详情接口）。 */
+export interface ThreadRequest {
+  id: string;
+  status: string;
+  model: string;
+  via: string;
+  providerName: string;
+  createdAt: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  forwardError: string | null;
+  requestPreview: string;
+}
+
 export interface ThreadDetail {
   thread: ThreadSource & {
     id: string;
@@ -70,6 +87,7 @@ export interface ThreadDetail {
     blacklisted: boolean;
   };
   messages: Message[];
+  requests: ThreadRequest[];
 }
 
 export interface SettingsInfo {

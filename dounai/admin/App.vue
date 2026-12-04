@@ -1,35 +1,26 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import ChatView from './components/ChatView.vue';
-import Launchpad from './components/Launchpad.vue';
 import Login from './components/Login.vue';
-import RequestMonitor from './components/RequestMonitor.vue';
-import SettingsPanel from './components/SettingsPanel.vue';
+import RequestSearchDrawer from './components/RequestSearchDrawer.vue';
+import RequestTimeline from './components/RequestTimeline.vue';
+import SettingsDrawer from './components/SettingsDrawer.vue';
 import ThreadList from './components/ThreadList.vue';
+import UsageBand from './components/UsageBand.vue';
 import UsageView from './components/UsageView.vue';
 import { logout, selectThread, state } from './store';
 
-export type View = 'launchpad' | 'chat' | 'requests' | 'usage' | 'settings';
+const statsOpen = ref(false);
+const settingsOpen = ref(false);
+const searchOpen = ref(false);
 
-const view = ref<View>('launchpad');
-
-const viewTitles: Record<View, string> = {
-  launchpad: '工作台',
-  chat: '会话记录',
-  requests: '请求监控',
-  usage: '用量统计',
-  settings: '设置',
-};
-
-/** 从会话列表或请求监控打开某个会话，并切到会话视图。 */
-function openThread(id: string): void {
-  view.value = 'chat';
-  void selectThread(id);
+async function openThread(id: string): Promise<void> {
+  searchOpen.value = false;
+  await selectThread(id);
 }
 
 async function exitApp(): Promise<void> {
   await logout();
-  view.value = 'launchpad';
 }
 </script>
 
@@ -37,20 +28,24 @@ async function exitApp(): Promise<void> {
   <div v-if="state.booting" class="boot">加载中…</div>
   <Login v-else-if="!state.authed" />
   <div v-else class="workspace">
-    <header v-if="view !== 'launchpad'" class="topbar">
-      <button class="topbar-home" title="返回工作台" @click="view = 'launchpad'">
-        <span class="logo-dot"></span>Dounai
-      </button>
-      <div class="topbar-title">{{ viewTitles[view] }}</div>
-      <div class="topbar-actions">
-        <button class="topbar-pill" title="工作台" @click="view = 'launchpad'">⊞ 工作台</button>
+    <header class="workspace-head">
+      <div class="brand"><span class="logo-dot"></span>Dounai</div>
+      <UsageBand
+        :open="statsOpen"
+        @update:open="statsOpen = $event"
+        @open-search="searchOpen = true"
+      />
+      <div class="workspace-actions">
+        <button class="topbar-pill" title="设置" @click="settingsOpen = true">⚙ 设置</button>
         <button class="topbar-pill" title="退出登录" @click="exitApp">⏻</button>
       </div>
     </header>
 
-    <Launchpad v-if="view === 'launchpad'" @open="view = $event" />
+    <section v-if="statsOpen" class="stats-panel">
+      <UsageView />
+    </section>
 
-    <div v-else-if="view === 'chat'" class="chat-layout">
+    <div class="workspace-body">
       <aside class="sidebar">
         <div class="sidebar-head">
           <div class="logo"><span class="logo-dot"></span>会话</div>
@@ -62,7 +57,10 @@ async function exitApp(): Promise<void> {
         />
       </aside>
       <main class="main">
-        <ChatView v-if="state.detail" :detail="state.detail" />
+        <div v-if="state.detail" class="conversation-pane">
+          <ChatView :detail="state.detail" />
+          <RequestTimeline :requests="state.detail.requests ?? []" />
+        </div>
         <div v-else class="empty">
           <h2>选择一条会话查看记录</h2>
           <p>
@@ -71,17 +69,12 @@ async function exitApp(): Promise<void> {
         </div>
       </main>
     </div>
-
-    <main v-else-if="view === 'requests'" class="page-main">
-      <RequestMonitor @open-thread="openThread" />
-    </main>
-
-    <main v-else-if="view === 'usage'" class="page-main">
-      <UsageView />
-    </main>
-
-    <main v-else-if="view === 'settings'" class="page-main">
-      <SettingsPanel />
-    </main>
   </div>
+
+  <SettingsDrawer v-if="settingsOpen" @close="settingsOpen = false" />
+  <RequestSearchDrawer
+    v-if="searchOpen"
+    @close="searchOpen = false"
+    @open-thread="openThread"
+  />
 </template>

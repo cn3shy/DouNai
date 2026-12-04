@@ -146,4 +146,62 @@ class ToolAgentTest {
             assertThat(result.content()).isEmpty();
         }
     }
+
+    @Test
+    void anthropicToolRoundEchoesThinkingBlockWithSignature() throws Exception {
+        try (TestDb db = new TestDb(); MockUpstream chat = new MockUpstream();
+             MockUpstream search = new MockUpstream()) {
+            ProviderStore providers = new ProviderStore(db.jdbc());
+            var provider = providers.createProvider(new ProviderInput(
+                    "Anthropic 厂商", chat.base() + "/anthropic", "upstream-key", "claude-x", true));
+            search.setHandler((request, out) -> MockUpstream.writeJson(out, 200, Json.stringify(Map.of(
+                    "results", List.of(Map.of(
+                            "title", "标题", "url", "https://example.com", "content", "摘要"))))));
+            chat.setHandler((request, out) -> {
+                boolean toolRound = request.body().contains("\"tool_result\"");
+                MockUpstream.writeSseHead(out);
+                if (toolRound) {
+                    out.write(("event: message_start\n"
+                            + "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3}}}\n\n"
+                            + "event: content_block_start\n"
+                            + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+                            + "event: content_block_delta\n"
+                            + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"最终回答\"}}\n\n"
+                            + "event: message_stop\n"
+                            + "data: {\"type\":\"message_stop\"}\n\n").getBytes(StandardCharsets.UTF_8));
+                } else {
+                    out.write(("event: message_start\n"
+                            + "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":3}}}\n\n"
+                            + "event: content_block_start\n"
+                            + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n"
+                            + "event: content_block_delta\n"
+                            + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"想\"}}\n\n"
+                            + "event: content_block_delta\n"
+                            + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig-1\"}}\n\n"
+                            + "event: content_block_start\n"
+                            + "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"web_search\",\"input\":{}}}\n\n"
+                            + "event: content_block_delta\n"
+                            + "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"query\\\":\\\"x\\\"}\"}}\n\n"
+                            + "event: message_stop\n"
+                            + "data: {\"type\":\"message_stop\"}\n\n").getBytes(StandardCharsets.UTF_8));
+                }
+                out.flush();
+            });
+
+            ToolAgent agent = new ToolAgent(new ProviderClient("anthropic"),
+                    new SearchService(properties(search.base())));
+            StreamResult result = agent.runWithSearch(provider, "你是助手",
+                    List.of(new ChatMessage("user", "搜一下")),
+                    (content, reasoning) -> { },
+                    new AbortHandle());
+
+            assertThat(result.content()).isEqualTo("最终回答");
+            assertThat(chat.requests()).hasSize(2);
+            String second = chat.requests().get(1).body();
+            assertThat(second).contains("\"type\":\"thinking\"")
+                    .contains("\"signature\":\"sig-1\"")
+                    .contains("\"thinking\":\"想\"")
+                    .contains("\"tool_result\"");
+        }
+    }
 }

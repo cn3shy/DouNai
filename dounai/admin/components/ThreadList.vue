@@ -8,9 +8,29 @@ const emit = defineEmits<{ select: [id: string] }>();
 
 const batchMode = ref(false);
 const selected = ref<Set<string>>(new Set());
+const q = ref('');
+const filter = ref<'all' | 'page' | 'gateway' | 'blacklisted'>('all');
+
+const filters: Array<{ key: typeof filter.value; label: string }> = [
+  { key: 'all', label: '全部' },
+  { key: 'page', label: '豆奶' },
+  { key: 'gateway', label: '网关' },
+  { key: 'blacklisted', label: '已拉黑' },
+];
+
+const filtered = computed(() => props.threads.filter((t) => {
+  const hitFilter = filter.value === 'all'
+    || (filter.value === 'blacklisted' ? t.blacklisted : t.origin === filter.value);
+  const keyword = q.value.trim().toLowerCase();
+  const hitSearch = keyword === ''
+    || [t.title, t.sourceClient, t.sourceIp, t.lastMessage]
+      .some((v) => (v ?? '').toLowerCase().includes(keyword));
+  return hitFilter && hitSearch;
+}));
+
 const allSelected = computed(() =>
-  props.threads.length > 0 && props.threads.every((t) => selected.value.has(t.id)));
-const selectedThreads = computed(() => props.threads.filter((t) => selected.value.has(t.id)));
+  filtered.value.length > 0 && filtered.value.every((t) => selected.value.has(t.id)));
+const selectedThreads = computed(() => filtered.value.filter((t) => selected.value.has(t.id)));
 
 // 列表刷新后清掉已经不存在的选中项
 watch(() => props.threads, (threads) => {
@@ -41,7 +61,7 @@ function toggle(id: string): void {
 function toggleAll(): void {
   selected.value = allSelected.value
     ? new Set()
-    : new Set(props.threads.map((t) => t.id));
+    : new Set(filtered.value.map((t) => t.id));
 }
 
 function onRowClick(id: string): void {
@@ -93,6 +113,19 @@ async function onBlacklist(t: ThreadSummary): Promise<void> {
 </script>
 
 <template>
+  <div class="thread-filters">
+    <input v-model="q" class="thread-search" placeholder="搜索会话 / 来源 / 内容" />
+    <div class="thread-filter-chips">
+      <button
+        v-for="f in filters"
+        :key="f.key"
+        class="ghost-btn small"
+        :class="{ active: filter === f.key }"
+        @click="filter = f.key"
+      >{{ f.label }}</button>
+    </div>
+  </div>
+
   <div class="thread-toolbar">
     <button v-if="!batchMode" class="ghost-btn small" @click="toggleBatch">批量管理</button>
     <template v-else>
@@ -108,9 +141,11 @@ async function onBlacklist(t: ThreadSummary): Promise<void> {
   </div>
 
   <div class="thread-list">
-    <div v-if="threads.length === 0" class="empty-hint">暂无会话</div>
+    <div v-if="filtered.length === 0" class="empty-hint">
+      {{ threads.length === 0 ? '暂无会话' : '没有匹配的会话' }}
+    </div>
     <div
-      v-for="t in threads"
+      v-for="t in filtered"
       :key="t.id"
       class="thread-item"
       :class="{ selected: t.id === selectedId, blacklisted: t.blacklisted, checked: selected.has(t.id) }"
@@ -140,6 +175,7 @@ async function onBlacklist(t: ThreadSummary): Promise<void> {
         </template>
       </div>
       <div class="row2">
+        <span class="tag origin" :class="t.origin">{{ t.origin === 'page' ? '豆奶' : '网关' }}</span>
         <span class="tag source" :title="t.sourceUa">{{ t.sourceClient || '未知来源' }}</span>
         <span class="tag ip">{{ t.sourceIp }}</span>
         <span class="time">{{ timeAgo(t.updatedAt) }}</span>

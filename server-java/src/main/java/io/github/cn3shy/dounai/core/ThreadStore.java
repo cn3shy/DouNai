@@ -30,7 +30,11 @@ public class ThreadStore {
     }
 
     public record ResolveParams(RequestSource source, String protocol, String model, String system,
-                                List<ChatMessage> messages) {
+                                List<ChatMessage> messages, String origin) {
+        public ResolveParams(RequestSource source, String protocol, String model, String system,
+                             List<ChatMessage> messages) {
+            this(source, protocol, model, system, messages, "gateway");
+        }
     }
 
     public record ResolveResult(ThreadRecord thread, List<MessageRecord> appended, boolean created) {
@@ -65,6 +69,7 @@ public class ThreadStore {
 
     public ResolveResult resolve(ResolveParams params) {
         long now = System.currentTimeMillis();
+        String origin = params.origin() == null || params.origin().isEmpty() ? "gateway" : params.origin();
         String firstUser = params.messages().stream()
                 .filter(m -> "user".equals(m.role()))
                 .map(ChatMessage::content)
@@ -102,8 +107,10 @@ public class ThreadStore {
         if (matched != null) {
             int skip = commonPrefixLength(matchedSeq, params.messages());
             List<MessageRecord> appended = insertApiMessages(matched.id(), params.messages().subList(skip, params.messages().size()), now);
-            jdbc.update("UPDATE threads SET updated_at = ?, source_ip = ?, source_ua = ?, source_client = ? WHERE id = ?",
-                    now, params.source().ip(), params.source().ua(), params.source().client(), matched.id());
+            jdbc.update("UPDATE threads SET updated_at = ?, source_ip = ?, source_ua = ?, source_client = ?,"
+                            + " origin = ? WHERE id = ?",
+                    now, params.source().ip(), params.source().ua(), params.source().client(),
+                    origin, matched.id());
             ThreadRecord refreshed = new ThreadRecord(
                     matched.id(), matched.title(), matched.protocol(), matched.model(), matched.fingerprint(),
                     params.source().ip(), params.source().ua(), params.source().client(),
@@ -115,12 +122,12 @@ public class ThreadStore {
         jdbc.update("""
                 INSERT INTO threads (id, title, protocol, model, fingerprint,
                                      source_ip, source_ua, source_client, source_fingerprint,
-                                     created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                     origin, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 id, titleFrom(firstUser), params.protocol(), params.model(), fingerprint,
                 params.source().ip(), params.source().ua(), params.source().client(), params.source().fingerprint(),
-                now, now);
+                origin, now, now);
         if (params.system() != null && !params.system().isEmpty()) {
             insertRawMessage(id, "system", params.system(), "api", null, now);
         }

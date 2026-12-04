@@ -118,7 +118,7 @@ class DounaiControllerTest {
             assertThat(response.getContentType()).contains("text/event-stream");
             assertThat(response.getHeader("X-Dounai-Conversation")).isNotBlank();
             String body = response.getContentAsString(StandardCharsets.UTF_8);
-            assertThat(body).contains("你好").contains("[DONE]");
+            assertThat(body).contains("你好").contains("event: message_stop");
 
             assertThat(upstream.requests()).hasSize(1);
             MockUpstream.Req sent = upstream.requests().get(0);
@@ -205,7 +205,8 @@ class DounaiControllerTest {
             // 流已开始后无法改状态码：按协议在流里报错；上游原文不暴露给公开页面
             assertThat(response.getStatus()).isEqualTo(200);
             String body = response.getContentAsString(StandardCharsets.UTF_8);
-            assertThat(body).contains("upstream_error").contains("模型暂时不可用").doesNotContain("bad key");
+            assertThat(body).contains("event: error").contains("api_error")
+                    .contains("模型暂时不可用").doesNotContain("bad key");
         }
     }
 
@@ -243,7 +244,7 @@ class DounaiControllerTest {
 
             assertThat(response.getStatus()).isEqualTo(200);
             assertThat(response.getHeader("X-Dounai-Blocked")).isEqualTo("1");
-            assertThat(response.getContentAsString(StandardCharsets.UTF_8)).contains("[DONE]");
+            assertThat(response.getContentAsString(StandardCharsets.UTF_8)).contains("message_stop");
             assertThat(upstream.requests()).isEmpty();
             // 命中敏感词不落库、不建会话
             assertThat(store(db).list(DEVICE)).isEmpty();

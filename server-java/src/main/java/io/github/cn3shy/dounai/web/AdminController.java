@@ -117,14 +117,14 @@ public class AdminController {
     public ResponseEntity<?> listThreads() {
         record Row(String id, String title, String protocol, String model,
                    long createdAt, long updatedAt, String sourceIp, String sourceUa,
-                   String sourceClient, String lastContent, boolean blacklisted) {
+                   String sourceClient, String lastContent, boolean blacklisted, String origin) {
         }
         List<Row> rows = jdbc.query("""
                 SELECT t.id, t.title, t.protocol, t.model, t.created_at, t.updated_at,
                        t.source_ip, t.source_ua, t.source_client,
                        (SELECT content FROM messages m WHERE m.thread_id = t.id
                         ORDER BY m.created_at DESC, m.seq DESC LIMIT 1) AS last_content,
-                       t.blacklisted
+                       t.blacklisted, t.origin
                 FROM threads t
                 ORDER BY t.updated_at DESC
                 LIMIT 200
@@ -132,7 +132,7 @@ public class AdminController {
                 rs.getString("id"), rs.getString("title"), rs.getString("protocol"), rs.getString("model"),
                 rs.getLong("created_at"), rs.getLong("updated_at"), rs.getString("source_ip"),
                 rs.getString("source_ua"), rs.getString("source_client"),
-                rs.getString("last_content"), rs.getInt("blacklisted") != 0));
+                rs.getString("last_content"), rs.getInt("blacklisted") != 0, rs.getString("origin")));
 
         List<Map<String, Object>> list = new ArrayList<>();
         for (Row row : rows) {
@@ -148,6 +148,7 @@ public class AdminController {
             item.put("updatedAt", row.updatedAt());
             item.put("lastMessage", row.lastContent() == null ? "" : row.lastContent());
             item.put("blacklisted", row.blacklisted());
+            item.put("origin", row.origin());
             list.add(item);
         }
         return ResponseEntity.ok(Map.of("threads", list));
@@ -164,7 +165,7 @@ public class AdminController {
         }
         for (Brief job : jdbc.query("SELECT id, request_json FROM jobs WHERE thread_id = ?",
                 (rs, i) -> new Brief(rs.getString("id"), rs.getString("request_json")), id)) {
-            List<String> images = OpenAiProtocol.lastUserImages(Json.tryParse(job.requestJson()));
+            List<String> images = imagesOf(Json.tryParse(job.requestJson()));
             if (!images.isEmpty()) imagesByJob.put(job.id(), images);
         }
 
@@ -184,8 +185,11 @@ public class AdminController {
             messages.add(item);
         }
 
+        String origin = jdbc.queryForObject("SELECT origin FROM threads WHERE id = ?", String.class, id);
+
         Map<String, Object> threadMap = Json.obj();
         threadMap.put("id", thread.id());
+        threadMap.put("origin", origin == null ? "gateway" : origin);
         threadMap.put("title", thread.title());
         threadMap.put("protocol", thread.protocol());
         threadMap.put("model", thread.model());
@@ -196,9 +200,36 @@ public class AdminController {
         threadMap.put("updatedAt", thread.updatedAt());
         threadMap.put("blacklisted", thread.blacklisted());
 
+        List<Map<String, Object>> requests = new ArrayList<>();
+        jdbc.query("""
+                SELECT j.id, j.status, j.model, j.via, j.created_at,
+                       j.input_tokens, j.output_tokens, j.cache_read_tokens,
+                       j.forward_error, j.request_json, p.name AS provider_name
+                FROM jobs j LEFT JOIN providers p ON p.id = j.provider_id
+                WHERE j.thread_id = ?
+                ORDER BY j.created_at DESC
+                LIMIT 100
+                """, (rs, i) -> {
+            Map<String, Object> item = Json.obj();
+            item.put("id", rs.getString("id"));
+            item.put("status", rs.getString("status"));
+            item.put("model", rs.getString("model") == null ? "" : rs.getString("model"));
+            item.put("via", rs.getString("via") == null ? "" : rs.getString("via"));
+            item.put("providerName", rs.getString("provider_name") == null ? "" : rs.getString("provider_name"));
+            item.put("createdAt", rs.getLong("created_at"));
+            item.put("inputTokens", nullableLong(rs, "input_tokens"));
+            item.put("outputTokens", nullableLong(rs, "output_tokens"));
+            item.put("cacheReadTokens", nullableLong(rs, "cache_read_tokens"));
+            item.put("forwardError", rs.getString("forward_error"));
+            item.put("requestPreview", preview(rs.getString("request_json"), 600));
+            requests.add(item);
+            return item;
+        }, id);
+
         Map<String, Object> body = Json.obj();
         body.put("thread", threadMap);
         body.put("messages", messages);
+        body.put("requests", requests);
         body.put("pendingJobs", List.of());
         return ResponseEntity.ok(body);
     }
@@ -829,5 +860,19 @@ public class AdminController {
 
     private static String text(JsonNode body, String field) {
         return body != null && body.path(field).isTextual() ? body.path(field).asText() : "";
+    }
+
+    /** 豆奶页的图片在 request_json.images[]；网关请求回落到 OpenAI messages 提取。 */
+    private static List<String> imagesOf(JsonNode body) {
+        if (body == null || !body.isObject()) return List.of();
+        JsonNode images = body.get("images");
+        if (images != null && images.isArray()) {
+            List<String> out = new ArrayList<>();
+            for (JsonNode item : images) {
+                if (item.isTextual() && !item.asText().isBlank()) out.add(item.asText());
+            }
+            if (!out.isEmpty()) return out;
+        }
+        return OpenAiProtocol.lastUserImages(body);
     }
 }

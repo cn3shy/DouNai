@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class Migrations {
-    public static final int SCHEMA_VERSION = 7;
+    public static final int SCHEMA_VERSION = 8;
 
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
@@ -232,6 +232,13 @@ public class Migrations {
             // v7：厂商前端展示名。留空时回落到公开别名；不参与路由。
             """
             ALTER TABLE providers ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+            """,
+
+            // v8：会话来源（豆奶页 / 网关），供操作台单页工作区筛选。
+            // 存量豆奶会话按默认来源名回填；之后由 DounaiController 写入 page。
+            """
+            ALTER TABLE threads ADD COLUMN origin TEXT NOT NULL DEFAULT 'gateway';
+            UPDATE threads SET origin = 'page' WHERE source_client = '豆奶';
             """,
     };
 }

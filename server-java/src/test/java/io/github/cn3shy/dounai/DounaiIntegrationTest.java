@@ -248,7 +248,7 @@ class DounaiIntegrationTest {
             String text = collector.text();
             assertThat(text).contains("豆奶回复");
             assertThat(text).contains("\"model\":\"豆奶-Pro\"");
-            assertThat(text.trim()).endsWith("data: [DONE]");
+            assertThat(text).contains("event: message_stop");
 
             assertThat(upstream.requests()).hasSize(1);
             MockUpstream.Req sent = upstream.requests().get(0);
@@ -420,7 +420,7 @@ class DounaiIntegrationTest {
             SseCollector collector = new SseCollector(pageStream(pageBody("难题")).body());
             collector.join();
 
-            assertThat(collector.text()).contains("reasoning_content").contains("先想一想").contains("答案");
+            assertThat(collector.text()).contains("thinking_delta").contains("先想一想").contains("答案");
         }
     }
 
@@ -759,5 +759,62 @@ class DounaiIntegrationTest {
         var models = Json.parse(response.body()).path("models");
         assertThat(models.get(0).path("alias").asText()).isEqualTo("alias-a");
         assertThat(models.get(0).path("label").asText()).isEqualTo("豆奶-Pro");
+    }
+
+    @Test
+    void pageThreadDetailIncludesRequestsOriginAndImages() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) -> {
+                MockUpstream.writeSseHead(out);
+                MockUpstream.writeSseData(out, MockUpstream.contentChunk("收到"));
+                out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            });
+            String cookie = login();
+            String providerId = createProvider(cookie, "豆奶-Pro", upstream.base() + "/v1", true);
+            setDefaultProvider(cookie, providerId);
+
+            HttpResponse<InputStream> response = pageStream(Json.stringify(Map.of(
+                    "content", "看图",
+                    "images", List.of("data:image/png;base64,iVBORw0KGgo="))));
+            new SseCollector(response.body()).join();
+
+            String threadId = jdbc.queryForObject(
+                    "SELECT id FROM threads ORDER BY created_at DESC LIMIT 1", String.class);
+            HttpResponse<String> detail = call("GET", "/admin/api/threads/" + threadId, null, cookie);
+            assertThat(detail.statusCode()).isEqualTo(200);
+            JsonNode json = Json.parse(detail.body());
+            assertThat(json.path("thread").path("origin").asText()).isEqualTo("page");
+            assertThat(json.path("requests").size()).isEqualTo(1);
+            assertThat(json.path("requests").get(0).path("status").asText()).isEqualTo("completed");
+            boolean hasImage = false;
+            for (JsonNode message : json.path("messages")) {
+                if ("user".equals(message.path("role").asText())
+                        && message.path("images").size() > 0) {
+                    hasImage = true;
+                }
+            }
+            assertThat(hasImage).isTrue();
+        }
+    }
+
+    @Test
+    void recordsUpstreamFailureReason() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) -> MockUpstream.writeJson(out, 500,
+                    "{\"error\":{\"message\":\"bad upstream\"}}"));
+            String cookie = login();
+            String providerId = createProvider(cookie, "豆奶-Pro", upstream.base() + "/v1", true);
+            setDefaultProvider(cookie, providerId);
+
+            HttpResponse<InputStream> response = pageStream(pageBody("hi"));
+            SseCollector collector = new SseCollector(response.body());
+            collector.join();
+            assertThat(collector.text()).contains("event: error");
+
+            String forwardError = jdbc.queryForObject(
+                    "SELECT forward_error FROM jobs ORDER BY created_at DESC LIMIT 1", String.class);
+            assertThat(forwardError).contains("bad upstream");
+        }
     }
 }

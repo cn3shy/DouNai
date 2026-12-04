@@ -343,7 +343,7 @@ public class DounaiController {
                 ip, ua, "", callerName,
                 SourceService.fingerprintOf(ip, ua, callerName, "device:" + deviceId));
         ThreadStore.ResolveResult resolved = threads.resolve(new ThreadStore.ResolveParams(
-                source, ProtocolTypes.ANTHROPIC, model, systemPrompt, chatMessages));
+                source, ProtocolTypes.ANTHROPIC, model, systemPrompt, chatMessages, "page"));
         if (resolved.created() && threads.newThreadLimitReached(source.ip())) {
             threads.deleteThread(resolved.thread().id());
             HttpUtil.writeJson(response, 429, error("会话创建太频繁，请稍后再试"));
@@ -356,6 +356,7 @@ public class DounaiController {
 
         String jobId = threads.recordRequest(resolved.thread().id(), ProtocolTypes.ANTHROPIC, "stream",
                 body.toString());
+        threads.linkLatestUserMessageToJob(resolved.thread().id(), jobId);
 
         String id = AnthropicProtocol.newMessageId();
         String frameModel = model;
@@ -422,7 +423,8 @@ public class DounaiController {
             public String failure(String message) {
                 // 公开页面不透传上游错误原文（可能带 Key 片段/内部地址），细节只进服务端日志
                 log.warn("豆奶上游失败：{}", message);
-                return AnthropicProtocol.eventFrame("error", AnthropicProtocol.upstreamFailure());
+                return AnthropicProtocol.eventFrame("error",
+                        AnthropicProtocol.error("api_error", "模型暂时不可用，请稍后再试"));
             }
         };
 
