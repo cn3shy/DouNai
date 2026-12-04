@@ -88,6 +88,7 @@ public class AnthropicController {
         String requestJson = body == null || body.isNull() ? "{}" : body.toString();
         String jobId = threads.recordRequest(resolved.thread().id(), ProtocolTypes.ANTHROPIC,
                 value.stream() ? "stream" : "non_stream", requestJson);
+        threads.linkLatestUserMessageToJob(resolved.thread().id(), jobId);
 
         if (!value.stream()) {
             serveNonStream(route.provider(), value, alias, resolved.thread().id(), jobId, id, response);

@@ -121,8 +121,8 @@ async function test(p: ProviderInfo): Promise<void> {
           <input v-model="form.model" placeholder="deepseek-chat" />
         </label>
         <label class="wide">
-          接口地址（Base URL，不含 /chat/completions）
-          <input v-model="form.baseUrl" placeholder="https://api.deepseek.com/v1" />
+          接口地址（Base URL，不含 /v1/messages 或 /chat/completions）
+          <input v-model="form.baseUrl" placeholder="https://api.deepseek.com/anthropic" />
         </label>
         <label class="wide">
           API Key
@@ -147,9 +147,10 @@ async function test(p: ProviderInfo): Promise<void> {
       <p v-if="msg" class="note">{{ msg }}</p>
       <p class="note muted">
         上游协议由设置页统一选择；当前默认 Anthropic Messages。示例：DeepSeek
-        <code>https://api.deepseek.com/v1</code>（deepseek-chat）；通义千问
-        <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>（qwen-plus）；GLM
-        <code>https://open.bigmodel.cn/api/paas/v4</code>（glm-4-flash）。
+        <code>https://api.deepseek.com/anthropic</code>（deepseek-chat）。切回 OpenAI
+        兼容时用厂商的 <code>/v1</code> 地址（如
+        <code>https://api.deepseek.com/v1</code>）；其它厂商以其 Anthropic Messages /
+        OpenAI 兼容地址为准。
       </p>
       <p class="note muted">
         公开别名是模型对外唯一标识：访客与调用方都只看到它，真实上游模型名、接口地址与 Key 不出服务端。

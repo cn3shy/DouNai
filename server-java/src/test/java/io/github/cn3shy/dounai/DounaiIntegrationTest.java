@@ -750,6 +750,86 @@ class DounaiIntegrationTest {
     }
 
     @Test
+    void anthropicProtocolWiringWorksForPageAndGateways() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) -> {
+                MockUpstream.writeSseHead(out);
+                out.write(("event: message_start\n"
+                        + "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}\n\n"
+                        + "event: message_stop\n"
+                        + "data: {\"type\":\"message_stop\"}\n\n").getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            });
+            String cookie = login();
+            String providerId = createProvider(cookie, "豆奶-Pro",
+                    upstream.base() + "/anthropic", true);
+            setDefaultProvider(cookie, providerId);
+            settings.setProviderProtocol("anthropic");
+
+            SseCollector page = new SseCollector(pageStream(pageBody("hi")).body());
+            page.join();
+            assertThat(page.text()).contains("event: message_start").contains("\"text\":\"ok\"");
+
+            HttpResponse<String> openai = call("POST", "/v1/chat/completions",
+                    gatewayBody("豆奶-Pro", "hi", true), null,
+                    "authorization", "Bearer " + CALLER_KEY);
+            assertThat(openai.statusCode()).isEqualTo(200);
+            assertThat(openai.body()).contains("\"content\":\"ok\"");
+
+            HttpResponse<String> anthropic = call("POST", "/v1/messages",
+                    Json.stringify(Map.of("model", "豆奶-Pro", "max_tokens", 100, "stream", true,
+                            "messages", List.of(Map.of("role", "user", "content", "hi")))), null,
+                    "authorization", "Bearer " + CALLER_KEY);
+            assertThat(anthropic.statusCode()).isEqualTo(200);
+            assertThat(anthropic.body()).contains("event: message_start").contains("\"text\":\"ok\"");
+
+            assertThat(upstream.requests()).hasSize(3);
+            for (MockUpstream.Req request : upstream.requests()) {
+                assertThat(request.path()).isEqualTo("/anthropic/v1/messages");
+            }
+        }
+    }
+
+    @Test
+    void gatewayImagePreviewIsLinkedToJob() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((request, out) -> MockUpstream.writeJson(out, 200,
+                    "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}"));
+            String cookie = login();
+            String providerId = createProvider(cookie, "豆奶-Pro", upstream.base() + "/v1", true);
+            setDefaultProvider(cookie, providerId);
+
+            Map<String, Object> message = Map.of(
+                    "role", "user",
+                    "content", List.of(
+                            Map.of("type", "text", "text", "看图"),
+                            Map.of("type", "image_url", "image_url",
+                                    Map.of("url", "data:image/png;base64,iVBORw0KGgo="))));
+            HttpResponse<String> response = call("POST", "/v1/chat/completions",
+                    Json.stringify(Map.of("model", "豆奶-Pro", "messages", List.of(message))), null,
+                    "authorization", "Bearer " + CALLER_KEY);
+            assertThat(response.statusCode()).isEqualTo(200);
+
+            String threadId = jdbc.queryForObject(
+                    "SELECT id FROM threads ORDER BY created_at DESC LIMIT 1", String.class);
+            HttpResponse<String> detail = call("GET", "/admin/api/threads/" + threadId, null, cookie);
+            JsonNode json = Json.parse(detail.body());
+            assertThat(json.path("thread").path("origin").asText()).isEqualTo("gateway");
+            boolean hasImage = false;
+            for (JsonNode item : json.path("messages")) {
+                if ("user".equals(item.path("role").asText()) && item.path("images").size() > 0) {
+                    hasImage = true;
+                }
+            }
+            assertThat(hasImage).isTrue();
+        }
+    }
+
+    @Test
     void pageConfigUsesDisplayName() throws Exception {
         String cookie = login();
         createProvider(cookie, "alias-a", "豆奶-Pro", "http://127.0.0.1:1/v1", true);

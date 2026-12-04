@@ -125,14 +125,14 @@ export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 
 ### AI 厂商配置
 
-在 ⚙ 设置 →「AI 厂商」里添加：公开别名、上游模型名、Base URL、API Key。只支持 OpenAI 兼容的 `/chat/completions` 接口：
+在 ⚙ 设置 →「AI 厂商」里添加：公开别名、前端显示名、上游模型名、Base URL、API Key。上游协议由设置页统一选择，**默认 Anthropic Messages**，也可切回 OpenAI 兼容：
 
-| 厂商 | Base URL | 上游模型名示例 |
+| 厂商 | Base URL（Anthropic Messages，默认） | 上游模型名示例 |
 |---|---|---|
-| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` |
-| 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
-| GLM | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-flash` |
-| 其他 | 任意 OpenAI 兼容端点（如本地 Ollama / vLLM） | 按厂商文档 |
+| DeepSeek | `https://api.deepseek.com/anthropic` | `deepseek-chat` |
+| 其他 | 厂商文档里的 Anthropic Messages 兼容地址（通常以 `/anthropic` 结尾） | 按厂商文档 |
+
+切回 OpenAI 兼容协议时，Base URL 用厂商的 `/v1` 地址（如 DeepSeek `https://api.deepseek.com/v1`、通义千问 `https://dashscope.aliyuncs.com/compatible-mode/v1`、GLM `https://open.bigmodel.cn/api/paas/v4`）。
 
 - **公开别名**是模型对外的唯一标识：访客与调用方都只看到它；上游真实模型名、接口地址与 Key 不出服务端
 - 别名路由：命中别名 → 该厂商；未命中/为空 → 默认厂商（在设置页指定）
@@ -140,7 +140,7 @@ export ANTHROPIC_API_KEY="sk-dounai-..."      # 或 ANTHROPIC_AUTH_TOKEN
 - 「深度思考」不需要单独开关：再添加一个厂商条目指向推理模型（如 `deepseek-reasoner`）并设个别名即可，思考过程会在豆奶页折叠显示
 - 上游 Key 明文存在 PostgreSQL，管理端接口只回显末四位；编辑时留空表示沿用旧 Key
 - ⚠️ 对话内容（含 system 提示词）会被发送到所配置的第三方厂商
-- Base URL 填到 `/chat/completions` 之前的那一段。不要把 Base URL 指回 Dounai 自己（会造成递归转发）
+- Base URL 填到 `/v1/messages`（Anthropic）或 `/chat/completions`（OpenAI）之前的那一段。不要把 Base URL 指回 Dounai 自己（会造成递归转发）
 
 ## 部署（Podman Compose，唯一支持的部署方式）
 
@@ -229,6 +229,8 @@ podman compose pull && podman compose up -d
 - 本地构建镜像调试：`podman build -t docker.io/cn3shy/dounai:latest .`
 
 > 从人工回复版本升级：迁移会自动把原「AI 自动转发厂商」设为默认厂商，并把其它历史厂商的「对豆奶页开放」关闭；升级后到操作台确认默认厂商与开放列表即可。豆奶页旧版本地会话会在首次打开时自动导入服务端。
+>
+> 从 OpenAI 兼容上游升级：新版本默认 `provider_protocol=anthropic`。升级后请到操作台确认每个厂商的 Base URL 是厂商的 Anthropic Messages 地址（如 DeepSeek `https://api.deepseek.com/anthropic`），并用「测试」按钮验证。如果厂商暂不支持 Anthropic，可在「设置 → 服务默认值 → 上游协议」切回 `openai`，继续使用原 `/v1` 地址。注意：Base URL 改成 Anthropic 地址后再切回 `openai` 不能自动恢复旧地址，迁移前请记录原 Base URL 与模型名。
 >
 > 联网搜索通过 compose 内置的 `searxng` 容器提供（无 published 端口，仅容器网络可达）。SearXNG 的上游搜索引擎在部分网络环境可能不可达（如服务器在国内）——搜索失败时模型会收到「搜索没有返回结果」并正常回答，不影响聊天。不需要联网搜索时，删掉 compose 里的 `searxng` 服务与 `SEARXNG_BASE_URL` 环境变量即可，前端开关会自动隐藏。
 

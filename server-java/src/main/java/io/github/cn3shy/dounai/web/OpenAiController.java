@@ -99,6 +99,7 @@ public class OpenAiController {
         String requestJson = body == null || body.isNull() ? "{}" : body.toString();
         String jobId = threads.recordRequest(resolved.thread().id(), ProtocolTypes.OPENAI,
                 value.stream() ? "stream" : "non_stream", requestJson);
+        threads.linkLatestUserMessageToJob(resolved.thread().id(), jobId);
 
         if (!value.stream()) {
             serveNonStream(route.provider(), value, model, resolved.thread().id(), jobId,

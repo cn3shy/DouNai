@@ -230,7 +230,8 @@ public class ProviderClient {
         if (anthropic()) {
             return callProviderAnthropic(provider, prompt, budget, abort, maxTokens);
         }
-        HttpRequest request = request(provider, prompt, false, maxTokens)
+        int openAiMax = maxTokens > 0 ? maxTokens : promptMaxTokens(prompt);
+        HttpRequest request = request(provider, prompt, false, openAiMax)
                 .timeout(Duration.ofMillis(budget))
                 .build();
         HttpResponse<String> response = sendString(request, budget, abort);
@@ -291,7 +292,8 @@ public class ProviderClient {
             return streamAnthropic(provider, providerMessages(prompt), null,
                     resolveMaxTokens(prompt, -1, providerMaxTokens()), timeoutMs, abort, listener);
         }
-        return stream(provider, providerMessages(prompt), null, timeoutMs, abort, listener);
+        return stream(provider, providerMessages(prompt), null, promptMaxTokens(prompt),
+                timeoutMs, abort, listener);
     }
 
     /** 带工具定义的流式调用：messages 为已组装好的 OpenAI 消息列表（含 tool 轮）。 */
@@ -302,7 +304,13 @@ public class ProviderClient {
             return streamAnthropic(provider, messages, tools,
                     resolveMaxTokens(null, -1, providerMaxTokens()), timeoutMs, abort, listener);
         }
-        return stream(provider, messages, tools, timeoutMs, abort, listener);
+        return stream(provider, messages, tools, 0, timeoutMs, abort, listener);
+    }
+
+    /** 客户端显式给的 max_tokens；OpenAI 路径只转发它，不补全局默认值。 */
+    private static int promptMaxTokens(Prompt prompt) {
+        return prompt != null && prompt.maxTokens() != null && prompt.maxTokens() > 0
+                ? prompt.maxTokens() : 0;
     }
 
     private StreamResult streamAnthropic(Provider provider, List<Map<String, Object>> messages,
@@ -419,7 +427,7 @@ public class ProviderClient {
     }
 
     private StreamResult stream(Provider provider, List<Map<String, Object>> messages,
-                                List<Map<String, Object>> tools, long timeoutMs,
+                                List<Map<String, Object>> tools, int maxTokens, long timeoutMs,
                                 AbortHandle abort, StreamListener listener) {
         long budget = timeoutMs > 0 ? timeoutMs : PROVIDER_TIMEOUT_MS;
         AtomicBoolean idleTimedOut = new AtomicBoolean(false);
@@ -432,7 +440,7 @@ public class ProviderClient {
             }, budget, TimeUnit.MILLISECONDS);
         };
 
-        HttpRequest request = request(provider, messages, tools, true).build();
+        HttpRequest request = request(provider, messages, tools, true, maxTokens).build();
 
         try {
             HttpResponse<InputStream> response = openStream(request, budget, abort, idleTimedOut, armIdle);
@@ -611,13 +619,16 @@ public class ProviderClient {
     }
 
     private HttpRequest.Builder request(Provider provider, List<Map<String, Object>> messages,
-                                        List<Map<String, Object>> tools, boolean stream) {
+                                        List<Map<String, Object>> tools, boolean stream, int maxTokens) {
         Map<String, Object> body = Json.obj();
         body.put("model", provider.model());
         body.put("messages", openAiMessages(messages));
         body.put("stream", stream);
         if (stream) {
             body.put("stream_options", Map.of("include_usage", true));
+        }
+        if (maxTokens > 0) {
+            body.put("max_tokens", maxTokens);
         }
         if (tools != null && !tools.isEmpty()) {
             body.put("tools", tools);

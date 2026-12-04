@@ -126,6 +126,41 @@ class AnthropicProviderClientTest {
     }
 
     @Test
+    void openAiStreamForwardsPromptMaxTokens() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((req, out) -> {
+                assertThat(req.path()).isEqualTo("/v1/chat/completions");
+                assertThat(Json.parse(req.body()).path("max_tokens").asInt()).isEqualTo(123);
+                MockUpstream.writeSseHead(out);
+                MockUpstream.writeSseData(out, MockUpstream.contentChunk("ok"));
+                out.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+            });
+            var result = new ProviderClient("openai").callProviderStream(
+                    provider(upstream.base() + "/v1"),
+                    new Prompt("model-x", null, List.of(new ChatMessage("user", "hi")), 123),
+                    5_000, new ProviderClient.AbortHandle(), (content, reasoning) -> {
+                    });
+            assertThat(result.content()).isEqualTo("ok");
+        }
+    }
+
+    @Test
+    void openAiNonStreamForwardsPromptMaxTokens() throws Exception {
+        try (MockUpstream upstream = new MockUpstream()) {
+            upstream.setHandler((req, out) -> {
+                assertThat(Json.parse(req.body()).path("max_tokens").asInt()).isEqualTo(456);
+                MockUpstream.writeJson(out, 200,
+                        "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}");
+            });
+            var result = new ProviderClient("openai").callProvider(
+                    provider(upstream.base() + "/v1"),
+                    new Prompt("model-x", null, List.of(new ChatMessage("user", "hi")), 456),
+                    5_000, new ProviderClient.AbortHandle());
+            assertThat(result.content()).isEqualTo("ok");
+        }
+    }
+
+    @Test
     void streamRequestFallsBackToJsonResponse() throws Exception {
         try (MockUpstream upstream = new MockUpstream()) {
             upstream.setHandler((req, out) -> MockUpstream.writeJson(out, 200,
