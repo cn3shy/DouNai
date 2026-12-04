@@ -1,0 +1,151 @@
+server-java/src/test/java/io/github/cn3shy/dounai/TlsIntegrationTest.java
+  s_806fd341003083::t_394c95a9817a10 88,97
+server-java/src/main/java/io/github/cn3shy/dounai/core/ProviderStore.java
+  s_806fd341003083::t_1e283f2973409c 13-17,21,24,28-29,33,56,68-72,83,88-90,102,104-106,122,137,139
+dounai/src/components/TopBar.vue
+  s_806fd341003083::t_f4d02044ede693 17
+  s_806fd341003083::t_5724c17aaf2f41 2,4,6-7,10-16,18-19,47-71,73-80,97-185
+  s_806fd341003083::t_a386977a1fc35a 72
+dounai/admin/App.vue
+  s_806fd341003083::t_17a120c589e192 2,10,18,24,40,51,56,65,67,69
+  s_806fd341003083::t_e37b58671e30ce 44
+server-java/src/main/java/io/github/cn3shy/dounai/core/ModelRouter.java
+  s_806fd341003083::t_d2734c582de581 5,7-18,21-41,45-47,49-54,58-59,62-66,69-71
+dounai/admin/types.ts
+  s_806fd341003083::t_122ea4d041ad09 74-77
+  s_806fd341003083::t_38d0e1052281fc 32,38,44,56
+server-java/src/main/java/io/github/cn3shy/dounai/core/ThreadStore.java
+  s_806fd341003083::t_2e64d40a402895 175,178,184-185
+  s_806fd341003083::t_92fb8ae5ffb094 172-174,176-177,179-183,186-211
+docs/superpowers/specs/2026-12-04-agent-architecture-redesign.md
+  s_806fd341003083::t_12d0df4c1ac4de 4
+  s_806fd341003083::t_77858e0c89d1ef 1-3,5-25,29-32,34-36,93,95,101,103,111,113,120,122,128,130,137,139,144,146-161,163-167,169-173,178-181,184-186,191
+  s_806fd341003083::t_c0df8128ce7537 26-28,33,37-92,94,96-100,102,104-110,112,114-119,121,123-127,129,131-136,138,140-143,145,162,168,174-177,182-183,187-190
+  s_806fd341003083::t_ba510c9a5c7637 192-204
+dounai/admin/components/UsageView.vue
+  s_806fd341003083::t_534bddf99c0231 277
+dounai/src/api.ts
+  s_806fd341003083::t_88b2cc566958c7 9,12,15,22
+  s_806fd341003083::t_17ad45f73dbdc4 97-103,106-121,123
+server-java/src/main/java/io/github/cn3shy/dounai/core/ProviderClient.java
+  s_806fd341003083::t_f26b69f9500f8b 138-151
+  s_806fd341003083::t_e905ffcd7f3320 290-300
+  s_806fd341003083::t_a535b00e424983 315
+  s_806fd341003083::t_b6d6e942847013 188
+  s_806fd341003083::t_d45d26d572f324 246
+  s_806fd341003083::t_fdab6973094343 247-256,260
+  s_806fd341003083::t_c69b4af2ff9c47 192-193
+  s_806fd341003083::t_8c545872eca003 386,388
+server-java/src/test/java/io/github/cn3shy/dounai/core/SettingsServiceTest.java
+  s_806fd341003083::t_768cb7fc84cb69 15-16,18,23,74,77-85
+dounai/admin/components/Launchpad.vue
+  s_806fd341003083::t_02b8a1daba39e6 7,25
+server-java/src/main/java/io/github/cn3shy/dounai/DounaiApplication.java
+  s_806fd341003083::t_6978171e01a1ad 7,13
+server-java/src/test/java/io/github/cn3shy/dounai/db/MigrationsTest.java
+  s_806fd341003083::t_fae72465d0bb14 27
+server-java/src/main/java/io/github/cn3shy/dounai/protocol/AnthropicProtocol.java
+  s_806fd341003083::t_bb980e7f9632de 194
+  s_806fd341003083::t_b22fd951c06174 195-258
+server-java/src/main/java/io/github/cn3shy/dounai/core/GatewayStream.java
+  s_806fd341003083::t_590516c96dc555 116-119
+  s_806fd341003083::t_789086ffe99efb 10,15-17,22-28,30,38,42-45,47-56,62-67,69,77-78,85,88-90,93-95,98-100,104,109,112-115,121,124-125,127,130,132,136,142,150,154
+  s_806fd341003083::t_bfefd16b2d28c3 18
+  s_806fd341003083::t_22c93a422d3b8b 57-59
+  s_806fd341003083::t_6fd5b7d1b46fd5 68,79,82,87,91-92,96,101-103,107
+server-java/src/main/java/io/github/cn3shy/dounai/web/DounaiController.java
+  s_806fd341003083::t_ad92ad1e854bb4 225,227-228,231-232
+  s_806fd341003083::t_ac3c1cc6362385 211-215,219-222
+  s_806fd341003083::t_fdc1ddaa904caa 19-21,24,26-27,30-31,43-44,76,114-118,122-123,128-132,138-147,226,229-230,233-237,239-241,245,247-256,258-261,264-266,269-272,274-279,281-283,287-296,302-313,315-316,319-321,331
+  s_806fd341003083::t_ff768318161c43 284-286
+  s_806fd341003083::t_00a5b0984f73d9 297-301
+  s_806fd341003083::t_7dcec664cf4ebc 246
+dounai/admin/store.ts
+  s_806fd341003083::t_44b4cfdba541c8 1,61,148-149,177-178,194-195,197,211-212,227,236
+dounai/admin/components/ThreadList.vue
+  s_806fd341003083::t_2513bcbd7b8e0f 3,6,15,22-23,55,69,116,145
+server-java/src/main/java/io/github/cn3shy/dounai/db/Migrations.java
+  s_806fd341003083::t_109759102045ac 176-185,190-192
+  s_806fd341003083::t_e96117aab0c7e3 64
+  s_806fd341003083::t_8c6c93405cb6d7 20
+  s_806fd341003083::t_5885b72cea9e9f 186-189
+README.md
+  s_806fd341003083::t_d73e8caacf3002 1,3,5,7,19,39-43,45-47,78-86,98,111-113,115,117,119,126-129,131,219-220,234,236
+dounai/admin/api.ts
+  s_806fd341003083::t_cf4b52cbb5221f 111-112
+  s_806fd341003083::t_6afe5e24b26b23 52
+dounai/admin/components/RequestMonitor.vue
+  s_806fd341003083::t_531328cbf3116e 182-184
+  s_806fd341003083::t_ed197c5035e09d 41-49
+server-java/src/main/java/io/github/cn3shy/dounai/web/OpenAiController.java
+  s_806fd341003083::t_f7f678251e6c52 97
+  s_806fd341003083::t_514930b3b0f55e 98,100-105
+  s_806fd341003083::t_a17ecf8458b48d 152-156,158-192
+  s_806fd341003083::t_12f71b2807c9f4 196,198,205,207,209,212-215
+  s_806fd341003083::t_4bed2e729cbdc1 4,15-17,20-22,33-36,41,43-44,46,50,52,72-79,82,96,99,109-151,157
+  s_806fd341003083::t_7b97045ccac7be 42,47,51
+  s_806fd341003083::t_fc8b992d92d2cf 200-201
+server-java/src/test/java/io/github/cn3shy/dounai/core/ProviderStoreTest.java
+  s_806fd341003083::t_16c12117f1d150 52,56,60,63,65,67,79,81,83
+  s_806fd341003083::t_30c35cf0674fe8 15
+.env.example
+  s_806fd341003083::t_07874b160bba6d 39-40,43-44,51,53,55,59,63,65,67
+server-java/src/main/java/io/github/cn3shy/dounai/core/RateLimiter.java
+  s_806fd341003083::t_eb2395ad602664 42
+  s_806fd341003083::t_f2cfabd303d07d 14,19-20,36,38,41,46-51
+  s_806fd341003083::t_f2fef5b08cb50e 4,7,10,12-13,16,18,24,28-29,31-32,35,37,39-40,43-44,68-69
+  s_806fd341003083::t_ff35f856e2a285 3,11,15,21,23,25,52-53,55-59,61-63,67,70-76
+server-java/src/main/java/io/github/cn3shy/dounai/web/AnthropicController.java
+  s_806fd341003083::t_2408f906e813ec 4,14-16,19-20,32,37-39,41-42,45-46,66-73,76,88,97-120,122-131,133-135,137-159,161-167,203,208,210,215
+  s_806fd341003083::t_22504b667425a9 168-172,174,176-202
+  s_806fd341003083::t_2f406c87bbce75 21
+  s_806fd341003083::t_b8cb4a69967844 89-90,92-95
+dounai/src/store.ts
+  s_806fd341003083::t_b2c80212d67163 68-76
+  s_806fd341003083::t_9062b50af11238 19-21,37-38
+  s_806fd341003083::t_f91eb14a6037d2 2,12-13
+  s_806fd341003083::t_62fe829d4d74e0 188
+  s_806fd341003083::t_4c2c6009f9228e 263,265-277
+dounai/admin/components/ChatView.vue
+  s_806fd341003083::t_8c6b2a0ba5d2cc 2,4,7,9,11-16,36,63,69
+server-java/src/main/java/io/github/cn3shy/dounai/config/Bootstrap.java
+  s_806fd341003083::t_e848d0d38c545c 29
+dounai/admin/components/ProviderSettings.vue
+  s_806fd341003083::t_f3520961d58a49 144
+  s_806fd341003083::t_dcde47d42a20bc 7,20,25,38,79,103-104,107,123-126,141-143
+server-java/src/test/java/io/github/cn3shy/dounai/web/DounaiControllerTest.java
+  s_806fd341003083::t_bdc2b057e84d96 17,19-23,26,30-67,71,74-77,86,88,101-105,117-118,125-164,167,171-172,175-176,185-188,193,205,207-209,222,225-228,240,242-248,260-261,264-270,272-273,286-287,290-291,303-304,317,319,321-322,326-327,330,334,337-338,344,358-375,378-379
+  s_806fd341003083::t_4c89ac6331dabd 345-354,357
+  s_806fd341003083::t_062334e3785e59 174,177
+server-java/src/main/java/io/github/cn3shy/dounai/protocol/OpenAiProtocol.java
+  s_806fd341003083::t_a84fad115fcc20 300-304,307
+  s_806fd341003083::t_79b45b107e8243 250-255,257-258
+dounai/src/App.vue
+  s_806fd341003083::t_0ea77ed225b4e3 15
+  s_806fd341003083::t_0cef4103e5e2c4 68-73
+dounai/admin/components/SettingsPanel.vue
+  s_806fd341003083::t_55da867be40dfa 2,8,22-23,25,44,48-49,81-84,134,159,165-186
+server-java/src/main/java/io/github/cn3shy/dounai/web/AdminController.java
+  s_806fd341003083::t_a77f39e2a9ee15 40,57-59,85,89,92,99,105,118-129,131,134-135,138,162-167,180-181,202,210,225,235,237,240,412-413,421-422,436-437,450-451,463-464,523-540,542,544,573-574,586-587,694
+server-java/src/main/java/io/github/cn3shy/dounai/core/SettingsService.java
+  s_806fd341003083::t_95b8627bea578d 53,56
+  s_806fd341003083::t_ea22aa5b3df5a0 8,14-20,24-26,45,49,67-70,73-74,77-86,89-90
+server-java/src/test/java/io/github/cn3shy/dounai/DounaiIntegrationTest.java
+  s_806fd341003083::t_10aac4ffd22c4b 21,36,70,72-79,113-132,140-145,147,153-159,202,205-215,217-220,222-225,227-239,243-254,256-257,259,264-268,272-290,294,297-326,331-333,338-342,346,361-366,371-372,376,382,385-393,396-398,400-414,418,421,431-433,437,440-454,457-460,465,469,471-485,490,492-494,496-497,499-514,516-528,533-549,554-555,557-561,565-585
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "773e4991b5ada58f6e9d334771cdaeeeb4c03218",
+  "prompts": {},
+  "sessions": {
+    "s_806fd341003083": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39c86e71-49ed-4abb-a04a-1430bd4bbe68",
+        "model": "deepseek/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
