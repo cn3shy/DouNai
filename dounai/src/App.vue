@@ -20,8 +20,34 @@ import {
 } from './store';
 
 const sidebarOpen = ref(false);
+const collapsed = ref(readCollapsed());
 const composer = ref<InstanceType<typeof ChatComposer> | null>(null);
 const hasMessages = computed(() => (currentConversation.value?.messages.length ?? 0) > 0);
+
+const LS_SIDEBAR_COLLAPSED = 'dounai.sidebarCollapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(LS_SIDEBAR_COLLAPSED) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setCollapsed(value: boolean): void {
+  collapsed.value = value;
+  try {
+    localStorage.setItem(LS_SIDEBAR_COLLAPSED, value ? '1' : '0');
+  } catch {
+    /* 隐私模式等场景下不可写，忽略 */
+  }
+}
+
+/** 桌面端切换侧栏收起；窄屏仍然打开抽屉。 */
+function onMenu(): void {
+  if (window.matchMedia('(max-width: 860px)').matches) sidebarOpen.value = true;
+  else setCollapsed(!collapsed.value);
+}
 
 onMounted(() => {
   void initConversations();
@@ -53,23 +79,25 @@ function onFill(text: string): void {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ 'sidebar-collapsed': collapsed }">
     <div class="backdrop" :class="{ show: sidebarOpen }" @click="sidebarOpen = false"></div>
 
     <Sidebar
       :conversations="state.conversations"
       :current-id="state.currentId"
       :open="sidebarOpen"
+      :collapsed="collapsed"
       @new-chat="onNewChat"
       @select="onSelect"
       @delete="onDelete"
+      @collapse="setCollapsed(true)"
     />
 
     <main class="main">
       <TopBar
         :model="state.model"
         :models="state.models"
-        @menu="sidebarOpen = true"
+        @menu="onMenu"
         @select-model="selectModel"
       />
 

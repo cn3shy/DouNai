@@ -5,12 +5,14 @@ defineProps<{
   conversations: Conversation[];
   currentId: string | null;
   open: boolean;
+  collapsed: boolean;
 }>();
 
 defineEmits<{
   'new-chat': [];
   select: [id: string];
   delete: [id: string];
+  collapse: [];
 }>();
 </script>
 
@@ -22,6 +24,11 @@ defineEmits<{
         <span class="brand-name">豆奶</span>
         <span class="brand-sub">OpenAI 兼容对话</span>
       </div>
+      <button class="icon-btn sidebar-collapse" title="收起会话栏" @click="$emit('collapse')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 18l-6-6 6-6" />
+        </svg>
+      </button>
     </div>
 
     <button class="btn-new-chat" @click="$emit('new-chat')">
