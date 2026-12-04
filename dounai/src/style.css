@@ -239,8 +239,7 @@ a.sidebar-ver:hover { color: var(--text-2); }
 }
 
 .topbar {
-  display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
@@ -263,10 +262,10 @@ a.sidebar-ver:hover { color: var(--text-2); }
 .icon-btn svg { width: 18px; height: 18px; }
 .icon-btn:hover { background: var(--sidebar-hover); color: var(--text-1); }
 
-.menu-btn { display: none; }
+/* 桌面端保留占位但不可见，避免模型 chip 因元素消失而错位 */
+.menu-btn { visibility: hidden; }
 
 .model-chip {
-  justify-self: center;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -601,7 +600,7 @@ details.reasoning .reasoning-body { padding: 4px 0 6px; line-height: 1.7; white-
 
   .sidebar.open { transform: none; }
   .backdrop.show { display: block; }
-  .menu-btn { display: grid; }
+  .menu-btn { visibility: visible; }
   .chips { grid-template-columns: 1fr; }
   .model-chip span { max-width: 160px; }
   .msg, .msg.user { padding: 10px 14px; }
