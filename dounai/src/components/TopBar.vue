@@ -71,7 +71,7 @@ onBeforeUnmount(() => {
             :class="{ active: m.alias === model }"
             @click="onPick(); $emit('selectModel', m.alias)"
           >
-            <span>{{ m.label }}</span>
+            <span :title="m.label">{{ m.label }}</span>
             <svg v-if="m.alias === model" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M20 6L9 17l-5-5" />
             </svg>
@@ -147,6 +147,7 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
   min-width: 180px;
+  max-width: min(360px, 92vw);
   padding: 4px;
   z-index: 61;
   display: flex;
@@ -158,6 +159,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
   border: none;
   background: transparent;
   color: inherit;
@@ -167,6 +169,14 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   cursor: pointer;
   text-align: left;
+}
+
+.model-option span {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .model-option:hover {
