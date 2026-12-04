@@ -103,6 +103,10 @@ public class ToolAgent {
             calls.add(item);
         }
         message.put("tool_calls", calls);
+        // 供 Anthropic 适配层原样回传 thinking 块（含 signature）；OpenAI 适配层会剥掉该键。
+        if (!result.assistantBlocks().isEmpty()) {
+            message.put("_dounai_blocks", result.assistantBlocks());
+        }
         return message;
     }
 

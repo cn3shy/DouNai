@@ -614,7 +614,7 @@ public class ProviderClient {
                                         List<Map<String, Object>> tools, boolean stream) {
         Map<String, Object> body = Json.obj();
         body.put("model", provider.model());
-        body.put("messages", messages);
+        body.put("messages", openAiMessages(messages));
         body.put("stream", stream);
         if (stream) {
             body.put("stream_options", Map.of("include_usage", true));
@@ -627,6 +627,23 @@ public class ProviderClient {
                 .header("accept", stream ? "text/event-stream" : "application/json")
                 .header("authorization", "Bearer " + provider.apiKey())
                 .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
+    }
+
+    /** OpenAI 线格式不接受内部 `_dounai_blocks` 键：复制并剥掉，避免泄漏给上游。 */
+    private static List<Map<String, Object>> openAiMessages(List<Map<String, Object>> messages) {
+        List<Map<String, Object>> out = new ArrayList<>(messages.size());
+        for (Map<String, Object> message : messages) {
+            if (message == null) continue;
+            if (!message.containsKey("_dounai_blocks")) {
+                out.add(message);
+                continue;
+            }
+            Map<String, Object> copy = Json.obj();
+            copy.putAll(message);
+            copy.remove("_dounai_blocks");
+            out.add(copy);
+        }
+        return out;
     }
 
     public static List<Map<String, Object>> providerMessages(Prompt prompt) {
