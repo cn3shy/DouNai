@@ -170,7 +170,9 @@ public final class OpenAiProtocol {
         }
         boolean stream = body.path("stream").isBoolean() && body.path("stream").asBoolean();
         String model = body.path("model").isTextual() ? body.path("model").asText() : "";
-        Prompt prompt = new Prompt(model, hasSystem ? system.toString() : null, List.copyOf(messages));
+        int maxTokens = body.path("max_tokens").asInt(0);
+        Prompt prompt = new Prompt(model, hasSystem ? system.toString() : null, List.copyOf(messages),
+                maxTokens > 0 ? maxTokens : null);
         return ParseResult.ok(new ParsedRequest(prompt, stream, includeUsage));
     }
 

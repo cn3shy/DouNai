@@ -104,7 +104,9 @@ public final class AnthropicProtocol {
 
         String model = body.path("model").isTextual() ? body.path("model").asText() : "";
         boolean stream = body.path("stream").isBoolean() && body.path("stream").asBoolean();
-        return ParseResult.ok(new ParsedRequest(new Prompt(model, system, List.copyOf(messages)), stream));
+        int maxTokens = body.path("max_tokens").asInt(0);
+        return ParseResult.ok(new ParsedRequest(new Prompt(model, system, List.copyOf(messages),
+                maxTokens > 0 ? maxTokens : null), stream));
     }
 
     // ---- 渲染 ----

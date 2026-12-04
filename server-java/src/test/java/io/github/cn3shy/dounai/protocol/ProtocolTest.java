@@ -234,6 +234,19 @@ class ProtocolTest {
     }
 
     @Test
+    void parsersCarryMaxTokens() throws Exception {
+        var openai = OpenAiProtocol.parse(Json.parse("""
+                {"model":"m","max_tokens":123,"messages":[{"role":"user","content":"hi"}]}
+                """)).value().prompt();
+        assertThat(openai.maxTokens()).isEqualTo(123);
+
+        var anthropic = AnthropicProtocol.parse(Json.parse("""
+                {"model":"m","max_tokens":456,"messages":[{"role":"user","content":"hi"}]}
+                """)).value().prompt();
+        assertThat(anthropic.maxTokens()).isEqualTo(456);
+    }
+
+    @Test
     void renderModelsIncludesDisplayName() {
         var body = OpenAiProtocol.renderModelsDetailed(
                 List.of(new OpenAiProtocol.ModelRef("alias-a", "豆奶-Pro")), 1L);
