@@ -35,7 +35,8 @@ public final class AnthropicUpstream {
 
     /**
      * 组装 Anthropic Messages 请求体。system/developer 消息会并入顶层 {@code system}，
-     * 内部消息里的 {@code _dounai_blocks}（thinking/tool_use 原始块）插到 assistant content 前面。
+     * 内部消息里的 {@code _dounai_blocks}（thinking 等原始块）插到 assistant content 前面；
+     * 其中的 tool_use 会被忽略，tool_use 一律由 tool_calls 合成。
      */
     public static Map<String, Object> body(Provider provider, String system,
                                            List<Map<String, Object>> messages,
@@ -257,12 +258,17 @@ public final class AnthropicUpstream {
         return Json.MAPPER.convertValue(node, MAP_TYPE);
     }
 
-    /** _dounai_blocks 的原始块：直接给 Map，或 Task 4 的 AssistantBlock(type, raw) record。 */
+    /**
+     * _dounai_blocks 的原始块：直接给 Map，或 Task 4 的 AssistantBlock(type, raw) record。
+     * 只回传 thinking 等块；tool_use 由 tool_calls 统一合成，避免同一个调用被发两次。
+     */
     private static void addRawBlocks(Object raw, List<Map<String, Object>> content) {
         if (!(raw instanceof List<?> blocks)) return;
         for (Object item : blocks) {
             Map<String, Object> block = rawBlock(item);
-            if (block != null && !block.isEmpty()) content.add(block);
+            if (block == null || block.isEmpty()) continue;
+            if ("tool_use".equals(string(block.get("type")))) continue;
+            content.add(block);
         }
     }
 

@@ -148,6 +148,34 @@ class AnthropicUpstreamTest {
         assertThat(content.get(2).get("id")).isEqualTo("call_2");
     }
 
+    @Test
+    void skipsRawToolUseBlocksBecauseToolCallsSynthesizeThem() {
+        Map<String, Object> thinking = Map.of(
+                "type", "thinking", "thinking", "想", "signature", "sig");
+        Map<String, Object> rawToolUse = Map.of(
+                "type", "tool_use", "id", "call_3", "name", "web_search",
+                "input", Map.of("query", "旧参数"));
+        Map<String, Object> assistant = new LinkedHashMap<>();
+        assistant.put("role", "assistant");
+        assistant.put("content", "查一下");
+        assistant.put("_dounai_blocks", List.of(thinking, rawToolUse));
+        assistant.put("tool_calls", List.of(Map.of(
+                "id", "call_3",
+                "type", "function",
+                "function", Map.of("name", "web_search", "arguments", "{\"query\":\"新参数\"}"))));
+
+        var body = AnthropicUpstream.body(provider(), null, List.of(assistant), null, 8192, true);
+
+        List<Map<String, Object>> content = contentOf(messages(body).get(0));
+        assertThat(content).hasSize(3);
+        assertThat(content.get(0)).isEqualTo(thinking);
+        assertThat(content.stream().filter(block -> "tool_use".equals(block.get("type"))).count())
+                .isEqualTo(1);
+        assertThat(content.get(2)).isEqualTo(Map.of(
+                "type", "tool_use", "id", "call_3", "name", "web_search",
+                "input", Map.of("query", "新参数")));
+    }
+
     /** Task 4 的 AssistantBlock 是 record(type, raw)；转换器应取出 raw 原样回传。 */
     private record RawBlock(String type, Map<String, Object> raw) {
     }
