@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class Migrations {
-    public static final int SCHEMA_VERSION = 6;
+    public static final int SCHEMA_VERSION = 7;
 
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
@@ -227,6 +227,11 @@ public class Migrations {
               profile    TEXT NOT NULL DEFAULT '',
               updated_at BIGINT NOT NULL
             );
+            """,
+
+            // v7：厂商前端展示名。留空时回落到公开别名；不参与路由。
+            """
+            ALTER TABLE providers ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
             """,
     };
 }

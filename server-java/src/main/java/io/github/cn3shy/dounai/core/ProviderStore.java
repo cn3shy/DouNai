@@ -18,7 +18,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class ProviderStore {
     public record Provider(String id, String name, String baseUrl, String apiKey, String model,
-                           boolean pageVisible, long createdAt, long updatedAt) {
+                           boolean pageVisible, long createdAt, long updatedAt, String displayName) {
+        /** 页面与模型列表展示用；未设置时回落到公开别名。 */
+        public String label() {
+            return displayName == null || displayName.isBlank() ? name : displayName;
+        }
     }
 
     public record PublicProvider(String id, String name, String baseUrl, String model, boolean pageVisible,
@@ -26,11 +30,19 @@ public class ProviderStore {
     }
 
     /** pageVisible 缺省为 true：新添加的厂商默认对豆奶页开放。 */
-    public record ProviderInput(String name, String baseUrl, String apiKey, String model, Boolean pageVisible) {
+    public record ProviderInput(String name, String baseUrl, String apiKey, String model, Boolean pageVisible,
+                                String displayName) {
+        public ProviderInput(String name, String baseUrl, String apiKey, String model, Boolean pageVisible) {
+            this(name, baseUrl, apiKey, model, pageVisible, null);
+        }
     }
 
     /** null = 字段缺省（保持不变）；apiKey 的空串 = 沿用旧 Key。 */
-    public record ProviderPatch(String name, String baseUrl, String apiKey, String model, Boolean pageVisible) {
+    public record ProviderPatch(String name, String baseUrl, String apiKey, String model, Boolean pageVisible,
+                                String displayName) {
+        public ProviderPatch(String name, String baseUrl, String apiKey, String model, Boolean pageVisible) {
+            this(name, baseUrl, apiKey, model, pageVisible, null);
+        }
     }
 
     public static class ProviderValidationException extends RuntimeException {
@@ -50,10 +62,12 @@ public class ProviderStore {
     private static final int URL_MAX = 2048;
     private static final int MODEL_MAX = 200;
     private static final int KEY_MAX = 4096;
+    private static final int DISPLAY_NAME_MAX = 64;
 
     private static final RowMapper<Provider> MAPPER = (rs, i) -> new Provider(
             rs.getString("id"), rs.getString("name"), rs.getString("base_url"), rs.getString("api_key"),
-            rs.getString("model"), rs.getInt("page_visible") != 0, rs.getLong("created_at"), rs.getLong("updated_at"));
+            rs.getString("model"), rs.getInt("page_visible") != 0, rs.getLong("created_at"),
+            rs.getLong("updated_at"), rs.getString("display_name"));
 
     private final JdbcTemplate jdbc;
 
@@ -80,14 +94,16 @@ public class ProviderStore {
         String baseUrl = normalizeBaseUrl(input.baseUrl());
         String apiKey = normalizeApiKey(input.apiKey());
         String model = normalizeModel(input.model());
+        String displayName = normalizeDisplayName(input.displayName());
         boolean pageVisible = input.pageVisible() == null || input.pageVisible();
         assertNameFree(name, null);
         long now = System.currentTimeMillis();
         String id = UUID.randomUUID().toString();
         jdbc.update("""
-                INSERT INTO providers (id, name, base_url, api_key, model, page_visible, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, id, name, baseUrl, apiKey, model, pageVisible ? 1 : 0, now, now);
+                INSERT INTO providers (id, name, base_url, api_key, model, page_visible, created_at, updated_at,
+                                       display_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, id, name, baseUrl, apiKey, model, pageVisible ? 1 : 0, now, now, displayName);
         return getProvider(id);
     }
 
@@ -99,11 +115,14 @@ public class ProviderStore {
         String model = patch.model() == null ? current.model() : normalizeModel(patch.model());
         String apiKey = patch.apiKey() == null || patch.apiKey().isEmpty()
                 ? current.apiKey() : normalizeApiKey(patch.apiKey());
+        String displayName = patch.displayName() == null
+                ? current.displayName() : normalizeDisplayName(patch.displayName());
         boolean pageVisible = patch.pageVisible() == null ? current.pageVisible() : patch.pageVisible();
         assertNameFree(name, id);
         jdbc.update("UPDATE providers SET name = ?, base_url = ?, api_key = ?, model = ?, page_visible = ?,"
-                        + " updated_at = ? WHERE id = ?",
-                name, baseUrl, apiKey, model, pageVisible ? 1 : 0, System.currentTimeMillis(), id);
+                        + " display_name = ?, updated_at = ? WHERE id = ?",
+                name, baseUrl, apiKey, model, pageVisible ? 1 : 0, displayName,
+                System.currentTimeMillis(), id);
         return getProvider(id);
     }
 
@@ -137,6 +156,15 @@ public class ProviderStore {
         if (name.isEmpty()) throw new ProviderValidationException("invalid_name", "别名不能为空");
         if (name.codePointCount(0, name.length()) > NAME_MAX) {
             throw new ProviderValidationException("invalid_name", "别名不能超过 " + NAME_MAX + " 个字符");
+        }
+        return name;
+    }
+
+    private static String normalizeDisplayName(String raw) {
+        String name = raw == null ? "" : raw.trim();
+        if (name.codePointCount(0, name.length()) > DISPLAY_NAME_MAX) {
+            throw new ProviderValidationException("invalid_display_name",
+                    "前端显示名不能超过 " + DISPLAY_NAME_MAX + " 个字符");
         }
         return name;
     }

@@ -87,4 +87,30 @@ class ProviderStoreTest {
         assertThat(ProviderStore.maskApiKey("short")).isEqualTo("••••••••");
         assertThat(ProviderStore.maskApiKey("")).isEmpty();
     }
+
+    @Test
+    void displayNameCrudAndFallback() throws Exception {
+        try (TestDb db = new TestDb()) {
+            ProviderStore store = new ProviderStore(db.jdbc());
+            var created = store.createProvider(new ProviderInput(
+                    "DeepSeek", "https://api.deepseek.com/v1", "sk-test-key-1234",
+                    "deepseek-chat", null, "豆奶-Pro"));
+            assertThat(created.displayName()).isEqualTo("豆奶-Pro");
+            assertThat(created.label()).isEqualTo("豆奶-Pro");
+
+            var fallback = store.createProvider(new ProviderInput(
+                    "Other", "https://example.com/v1", "sk-other-1234", "m", null, "   "));
+            assertThat(fallback.displayName()).isEmpty();
+            assertThat(fallback.label()).isEqualTo("Other");
+
+            var updated = store.updateProvider(created.id(), new ProviderPatch(
+                    null, null, null, null, null, "新名字"));
+            assertThat(updated.displayName()).isEqualTo("新名字");
+            assertThat(updated.label()).isEqualTo("新名字");
+
+            assertThatThrownBy(() -> store.createProvider(new ProviderInput(
+                    "Long", "https://example.com/v1", "sk-long-1234", "m", null, "x".repeat(65))))
+                    .isInstanceOf(ProviderValidationException.class);
+        }
+    }
 }
