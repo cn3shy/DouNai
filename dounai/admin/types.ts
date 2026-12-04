@@ -86,6 +86,10 @@ export interface SettingsInfo {
   sensitiveFilterEnabled: boolean;
   /** 长期记忆开关（豆奶页每轮回复后异步提取用户画像） */
   memoryEnabled: boolean;
+  /** 上游协议；Anthropic Messages / OpenAI 兼容 */
+  providerProtocol: 'anthropic' | 'openai';
+  /** 未指定 max_tokens 时的上游输出上限（1–32768） */
+  providerMaxTokens: number;
 }
 
 /** 请求监控列表项（不含完整请求体，完整内容走详情接口） */

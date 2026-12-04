@@ -22,9 +22,18 @@ public class SettingsService {
     public static final String MEMORY_ENABLED = "memory_enabled";
     public static final String SENSITIVE_WORDS = "sensitive_words";
     public static final String SENSITIVE_FILTER_ENABLED = "sensitive_filter_enabled";
+    /** 上游协议：anthropic / openai。缺省 anthropic。 */
+    public static final String PROVIDER_PROTOCOL = "provider_protocol";
+    /** 未指定 max_tokens 时的上游输出上限。 */
+    public static final String PROVIDER_MAX_TOKENS = "provider_max_tokens";
 
     /** 豆奶页每 IP 每分钟消息上限的默认值。 */
     public static final int DEFAULT_PAGE_RATE_LIMIT = 10;
+
+    public static final String DEFAULT_PROVIDER_PROTOCOL = "anthropic";
+    public static final int DEFAULT_PROVIDER_MAX_TOKENS = 8192;
+    public static final int MIN_PROVIDER_MAX_TOKENS = 1;
+    public static final int MAX_PROVIDER_MAX_TOKENS = 32768;
 
     private final JdbcTemplate jdbc;
 
@@ -90,6 +99,38 @@ public class SettingsService {
 
     public void setPageRateLimit(int limit) {
         setSetting(PAGE_RATE_LIMIT, String.valueOf(limit));
+    }
+
+    /** 上游协议；只接受 anthropic / openai，其他值一律回落 anthropic。 */
+    public String getProviderProtocol() {
+        String raw = getSetting(PROVIDER_PROTOCOL);
+        if (raw != null && "openai".equalsIgnoreCase(raw.trim())) return "openai";
+        return DEFAULT_PROVIDER_PROTOCOL;
+    }
+
+    public void setProviderProtocol(String protocol) {
+        String normalized = protocol != null && "openai".equalsIgnoreCase(protocol.trim())
+                ? "openai" : DEFAULT_PROVIDER_PROTOCOL;
+        setSetting(PROVIDER_PROTOCOL, normalized);
+    }
+
+    /** 上游输出上限 max_tokens；超出 1–32768 或非法值回落 8192。 */
+    public int getProviderMaxTokens() {
+        String raw = getSetting(PROVIDER_MAX_TOKENS);
+        if (raw == null) return DEFAULT_PROVIDER_MAX_TOKENS;
+        try {
+            int value = Integer.parseInt(raw.trim());
+            return value >= MIN_PROVIDER_MAX_TOKENS && value <= MAX_PROVIDER_MAX_TOKENS
+                    ? value : DEFAULT_PROVIDER_MAX_TOKENS;
+        } catch (NumberFormatException e) {
+            return DEFAULT_PROVIDER_MAX_TOKENS;
+        }
+    }
+
+    public void setProviderMaxTokens(int maxTokens) {
+        int normalized = maxTokens >= MIN_PROVIDER_MAX_TOKENS && maxTokens <= MAX_PROVIDER_MAX_TOKENS
+                ? maxTokens : DEFAULT_PROVIDER_MAX_TOKENS;
+        setSetting(PROVIDER_MAX_TOKENS, String.valueOf(normalized));
     }
 
     public String getCallerKey() {

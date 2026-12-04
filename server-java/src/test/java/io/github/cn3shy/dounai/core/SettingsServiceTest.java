@@ -71,6 +71,25 @@ class SettingsServiceTest {
     }
 
     @Test
+    void providerProtocolAndMaxTokensHaveAnthropicDefaults() throws Exception {
+        try (TestDb db = new TestDb()) {
+            SettingsService settings = new SettingsService(db.jdbc());
+            assertThat(settings.getProviderProtocol()).isEqualTo("anthropic");
+            assertThat(settings.getProviderMaxTokens()).isEqualTo(8192);
+
+            settings.setProviderProtocol("openai");
+            assertThat(settings.getProviderProtocol()).isEqualTo("openai");
+            settings.setSetting(SettingsService.PROVIDER_PROTOCOL, "bogus");
+            assertThat(settings.getProviderProtocol()).isEqualTo("anthropic");
+
+            settings.setProviderMaxTokens(4096);
+            assertThat(settings.getProviderMaxTokens()).isEqualTo(4096);
+            settings.setSetting(SettingsService.PROVIDER_MAX_TOKENS, "0");
+            assertThat(settings.getProviderMaxTokens()).isEqualTo(8192);
+        }
+    }
+
+    @Test
     void defaultProviderAndRateLimitPersist() throws Exception {
         try (TestDb db = new TestDb()) {
             SettingsService settings = new SettingsService(db.jdbc());

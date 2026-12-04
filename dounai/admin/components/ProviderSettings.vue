@@ -146,7 +146,7 @@ async function test(p: ProviderInfo): Promise<void> {
       </div>
       <p v-if="msg" class="note">{{ msg }}</p>
       <p class="note muted">
-        仅支持 OpenAI 兼容接口。示例：DeepSeek
+        上游协议由设置页统一选择；当前默认 Anthropic Messages。示例：DeepSeek
         <code>https://api.deepseek.com/v1</code>（deepseek-chat）；通义千问
         <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>（qwen-plus）；GLM
         <code>https://open.bigmodel.cn/api/paas/v4</code>（glm-4-flash）。

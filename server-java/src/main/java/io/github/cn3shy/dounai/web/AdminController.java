@@ -580,6 +580,31 @@ public class AdminController {
             newMemoryEnabled = node.asBoolean();
         }
 
+        String newProviderProtocol = null;
+        if (body.has("providerProtocol")) {
+            JsonNode node = body.get("providerProtocol");
+            String value = node != null && node.isTextual() ? node.asText().trim() : "";
+            if (!"anthropic".equals(value) && !"openai".equals(value)) {
+                return ResponseEntity.status(400).body(Map.of(
+                        "error", "invalid_provider_protocol",
+                        "message", "上游协议只能是 anthropic 或 openai"));
+            }
+            newProviderProtocol = value;
+        }
+
+        Integer newProviderMaxTokens = null;
+        if (body.has("providerMaxTokens")) {
+            JsonNode node = body.get("providerMaxTokens");
+            if (node == null || !node.isIntegralNumber() || !node.canConvertToInt()
+                    || node.asInt() < SettingsService.MIN_PROVIDER_MAX_TOKENS
+                    || node.asInt() > SettingsService.MAX_PROVIDER_MAX_TOKENS) {
+                return ResponseEntity.status(400).body(Map.of(
+                        "error", "invalid_provider_max_tokens",
+                        "message", "输出上限必须是 1–32768 的整数"));
+            }
+            newProviderMaxTokens = node.asInt();
+        }
+
         if (newTimeout != null) settings.setSetting(SettingsService.DEFAULT_TIMEOUT_MS, newTimeout);
         if (newPassword != null) settings.setAdminPassword(newPassword);
         if (newDefaultProvider != null) settings.setDefaultProviderId(newDefaultProvider);
@@ -587,6 +612,8 @@ public class AdminController {
         if (newSensitiveWords != null) settings.setSensitiveWordsText(newSensitiveWords);
         if (newSensitiveEnabled != null) settings.setSensitiveFilterEnabled(newSensitiveEnabled);
         if (newMemoryEnabled != null) settings.setMemoryEnabled(newMemoryEnabled);
+        if (newProviderProtocol != null) settings.setProviderProtocol(newProviderProtocol);
+        if (newProviderMaxTokens != null) settings.setProviderMaxTokens(newProviderMaxTokens);
 
         Map<String, Object> result = settingsPayload();
         result.put("ok", true);
@@ -603,6 +630,8 @@ public class AdminController {
                 ? "" : settings.getSensitiveWordsText());
         payload.put("sensitiveFilterEnabled", settings.isSensitiveFilterEnabled());
         payload.put("memoryEnabled", settings.isMemoryEnabled());
+        payload.put("providerProtocol", settings.getProviderProtocol());
+        payload.put("providerMaxTokens", settings.getProviderMaxTokens());
         return payload;
     }
 

@@ -23,6 +23,8 @@ const busy = ref(false);
 
 const defaultProviderId = ref(state.settings?.defaultProviderId ?? '');
 const rateLimit = ref(String(state.settings?.pageRateLimit ?? 10));
+const providerProtocol = ref<'anthropic' | 'openai'>(state.settings?.providerProtocol ?? 'anthropic');
+const maxTokens = ref(String(state.settings?.providerMaxTokens ?? 8192));
 
 const providerOptions = computed(() => state.providers);
 
@@ -83,6 +85,8 @@ async function saveBasic(): Promise<void> {
   const res = await updateSettings({
     defaultProviderId: defaultProviderId.value,
     pageRateLimit: Math.round(Number(rateLimit.value)),
+    providerProtocol: providerProtocol.value,
+    providerMaxTokens: Math.round(Number(maxTokens.value)),
   });
   basicMsg.value = res.ok ? '已保存 ✓' : (res.error ?? '保存失败');
   busy.value = false;
@@ -187,9 +191,23 @@ onMounted(() => void refreshPrices());
             豆奶页频率限制（次/分钟/IP，0 = 不限）
             <input v-model="rateLimit" inputmode="numeric" />
           </label>
+          <label>
+            上游协议
+            <select v-model="providerProtocol">
+              <option value="anthropic">Anthropic Messages</option>
+              <option value="openai">OpenAI 兼容</option>
+            </select>
+          </label>
+          <label>
+            输出上限 max_tokens（1–32768，默认 8192）
+            <input v-model="maxTokens" inputmode="numeric" />
+          </label>
           <button class="primary-btn" :disabled="busy" @click="saveBasic">保存</button>
         </div>
         <p v-if="basicMsg" class="note">{{ basicMsg }}</p>
+        <p v-if="providerProtocol === 'anthropic'" class="note muted">
+          当前使用 Anthropic Messages 协议：请确认各厂商的 Base URL 与模型名均支持该协议，否则上游请求会失败。
+        </p>
         <p class="note muted">
           请求里的模型别名匹配不到厂商、或豆奶页选的模型已失效时，静默回落到默认厂商。
           没有配置任何厂商时，豆奶页与 /v1 都会返回明确错误。

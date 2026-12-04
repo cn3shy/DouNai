@@ -180,6 +180,8 @@ function applySettings(s: SettingsInfo): void {
     sensitiveWords: s.sensitiveWords,
     sensitiveFilterEnabled: s.sensitiveFilterEnabled,
     memoryEnabled: s.memoryEnabled,
+    providerProtocol: s.providerProtocol,
+    providerMaxTokens: s.providerMaxTokens,
   };
 }
 
@@ -194,6 +196,8 @@ function apiErrorMessage(err: unknown, fallback: string): string {
       invalid_timeout: '超时必须是正数（毫秒）',
       invalid_default_provider: '默认厂商设置不合法',
       invalid_page_rate_limit: '频率限制必须是 0–1000 的整数',
+      invalid_provider_protocol: '上游协议只能是 anthropic 或 openai',
+      invalid_provider_max_tokens: '输出上限必须是 1–32768 的整数',
       provider_exists: '已存在同名厂商',
       invalid_name: '别名不能为空',
       invalid_base_url: '接口地址不合法',
@@ -216,6 +220,8 @@ export async function updateSettings(patch: {
   sensitiveWords?: string;
   sensitiveFilterEnabled?: boolean;
   memoryEnabled?: boolean;
+  providerProtocol?: 'anthropic' | 'openai';
+  providerMaxTokens?: number;
 }): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await api.patchSettings(patch);

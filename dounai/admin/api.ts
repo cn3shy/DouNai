@@ -115,6 +115,8 @@ export const api = {
     sensitiveWords?: string;
     sensitiveFilterEnabled?: boolean;
     memoryEnabled?: boolean;
+    providerProtocol?: 'anthropic' | 'openai';
+    providerMaxTokens?: number;
   }) => req<SettingsInfo & { ok: boolean }>('/admin/api/settings', { method: 'PATCH', body: patch }),
   /** 重新生成全局调用方 Key；旧 Key 立即失效 */
   regenerateCallerKey: () => req<{ callerKey: string }>('/admin/api/caller-key', { method: 'POST', body: {} }),
