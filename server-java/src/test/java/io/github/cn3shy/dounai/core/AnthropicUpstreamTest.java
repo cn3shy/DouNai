@@ -3,6 +3,7 @@ package io.github.cn3shy.dounai.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,9 +12,12 @@ import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.github.cn3shy.dounai.core.ProviderClient.AssistantBlock;
 import io.github.cn3shy.dounai.core.ProviderClient.ErrorCode;
 import io.github.cn3shy.dounai.core.ProviderClient.ProviderError;
 import io.github.cn3shy.dounai.core.ProviderClient.ProviderResult;
+import io.github.cn3shy.dounai.core.ProviderClient.StreamResult;
+import io.github.cn3shy.dounai.core.ProviderClient.ToolCall;
 import io.github.cn3shy.dounai.core.ProviderStore.Provider;
 
 class AnthropicUpstreamTest {
@@ -252,5 +256,135 @@ class AnthropicUpstreamTest {
                 .isEqualTo("https://api.example.com/v1/messages");
         assertThat(AnthropicUpstream.endpoint(providerWithBase("https://api.example.com/v1/")))
                 .isEqualTo("https://api.example.com/v1/messages");
+    }
+
+    private static JsonNode json(String raw) throws Exception {
+        return Json.parse(raw);
+    }
+
+    @Test
+    void accumulatesThinkingSignatureTextAndUsage() throws Exception {
+        List<String> deltas = new ArrayList<>();
+        var accumulator = new AnthropicUpstream.StreamAccumulator((content, reasoning) -> {
+            if (!content.isEmpty()) deltas.add("c:" + content);
+            if (!reasoning.isEmpty()) deltas.add("r:" + reasoning);
+        });
+
+        accumulator.accept("message_start", json("""
+                {"type":"message_start","message":{"usage":{"input_tokens":3}}}"""));
+        accumulator.accept("content_block_start", json("""
+                {"type":"content_block_start","index":0,
+                 "content_block":{"type":"thinking","thinking":""}}"""));
+        accumulator.accept("content_block_delta", json("""
+                {"type":"content_block_delta","index":0,
+                 "delta":{"type":"thinking_delta","thinking":"想"}}"""));
+        accumulator.accept("content_block_delta", json("""
+                {"type":"content_block_delta","index":0,
+                 "delta":{"type":"signature_delta","signature":"sig-123"}}"""));
+        accumulator.accept("content_block_stop", json("""
+                {"type":"content_block_stop","index":0}"""));
+        accumulator.accept("content_block_start", json("""
+                {"type":"content_block_start","index":1,
+                 "content_block":{"type":"text","text":""}}"""));
+        accumulator.accept("content_block_delta", json("""
+                {"type":"content_block_delta","index":1,
+                 "delta":{"type":"text_delta","text":"你好"}}"""));
+        accumulator.accept("content_block_stop", json("""
+                {"type":"content_block_stop","index":1}"""));
+        accumulator.accept("message_delta", json("""
+                {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}"""));
+        accumulator.accept("message_stop", json("""
+                {"type":"message_stop"}"""));
+
+        StreamResult result = accumulator.result();
+
+        assertThat(result.content()).isEqualTo("你好");
+        assertThat(result.reasoning()).isEqualTo("想");
+        assertThat(result.usage().inputTokens()).isEqualTo(3);
+        assertThat(result.usage().outputTokens()).isEqualTo(5);
+        assertThat(result.usage().cacheReadTokens()).isEqualTo(-1);
+        assertThat(result.toolCalls()).isEmpty();
+        assertThat(deltas).containsExactly("r:想", "c:你好");
+
+        assertThat(result.assistantBlocks()).hasSize(1);
+        AssistantBlock block = result.assistantBlocks().get(0);
+        assertThat(block.type()).isEqualTo("thinking");
+        assertThat(block.raw())
+                .containsEntry("type", "thinking")
+                .containsEntry("thinking", "想")
+                .containsEntry("signature", "sig-123");
+    }
+
+    @Test
+    void accumulatesToolUseInputJsonDeltas() throws Exception {
+        var accumulator = new AnthropicUpstream.StreamAccumulator((content, reasoning) -> {
+        });
+
+        accumulator.accept("message_start", json("""
+                {"type":"message_start","message":{"usage":{"input_tokens":4}}}"""));
+        accumulator.accept("content_block_start", json("""
+                {"type":"content_block_start","index":0,
+                 "content_block":{"type":"tool_use","id":"call_9","name":"web_search","input":{}}}"""));
+        accumulator.accept("content_block_delta", json("""
+                {"type":"content_block_delta","index":0,
+                 "delta":{"type":"input_json_delta","partial_json":"{\\"query\\":"}}"""));
+        accumulator.accept("content_block_delta", json("""
+                {"type":"content_block_delta","index":0,
+                 "delta":{"type":"input_json_delta","partial_json":"\\"天气\\"}"}}"""));
+        accumulator.accept("content_block_stop", json("""
+                {"type":"content_block_stop","index":0}"""));
+        accumulator.accept("message_delta", json("""
+                {"type":"message_delta","usage":{"output_tokens":6}}"""));
+        accumulator.accept("message_stop", json("""
+                {"type":"message_stop"}"""));
+
+        StreamResult result = accumulator.result();
+
+        assertThat(result.toolCalls()).containsExactly(
+                new ToolCall("call_9", "web_search", "{\"query\":\"天气\"}"));
+        assertThat(result.assistantBlocks()).hasSize(1);
+        AssistantBlock block = result.assistantBlocks().get(0);
+        assertThat(block.type()).isEqualTo("tool_use");
+        assertThat(block.raw())
+                .containsEntry("type", "tool_use")
+                .containsEntry("id", "call_9")
+                .containsEntry("name", "web_search")
+                .containsEntry("input", Map.of("query", "天气"));
+    }
+
+    @Test
+    void errorEventThrowsProviderErrorWithUpstreamMessage() throws Exception {
+        var accumulator = new AnthropicUpstream.StreamAccumulator((content, reasoning) -> {
+        });
+
+        assertThatThrownBy(() -> accumulator.accept("error", json("""
+                {"type":"error","error":{"type":"overloaded_error","message":"上游忙"}}""")))
+                .isInstanceOf(ProviderError.class)
+                .hasMessageContaining("上游忙");
+    }
+
+    @Test
+    void toleratesPingStopAndUnknownEventsKeepingUsageUnknown() throws Exception {
+        var accumulator = new AnthropicUpstream.StreamAccumulator((content, reasoning) -> {
+        });
+
+        accumulator.accept("ping", json("""
+                {"type":"ping"}"""));
+        accumulator.accept("message_stop", json("""
+                {"type":"message_stop"}"""));
+        accumulator.accept("something_new", json("""
+                {"type":"something_new"}"""));
+        accumulator.accept("content_block_stop", json("""
+                {"type":"content_block_stop","index":0}"""));
+
+        StreamResult result = accumulator.result();
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.reasoning()).isEmpty();
+        assertThat(result.usage().inputTokens()).isEqualTo(-1);
+        assertThat(result.usage().outputTokens()).isEqualTo(-1);
+        assertThat(result.usage().cacheReadTokens()).isEqualTo(-1);
+        assertThat(result.toolCalls()).isEmpty();
+        assertThat(result.assistantBlocks()).isEmpty();
     }
 }

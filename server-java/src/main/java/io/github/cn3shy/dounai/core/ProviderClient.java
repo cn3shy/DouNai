@@ -149,10 +149,19 @@ public class ProviderClient {
     public record ToolCall(String id, String name, String arguments) {
     }
 
-    /** 流式调用的完整结果：正文、思考过程、usage 与工具调用。 */
-    public record StreamResult(String content, String reasoning, TokenUsage usage, List<ToolCall> toolCalls) {
+    /** Anthropic assistant 内容块的原始形态（thinking 等），下一轮请求原样回传。 */
+    public record AssistantBlock(String type, Map<String, Object> raw) {
+    }
+
+    /** 流式调用的完整结果：正文、思考过程、usage、工具调用与需要回传的原始块。 */
+    public record StreamResult(String content, String reasoning, TokenUsage usage,
+                               List<ToolCall> toolCalls, List<AssistantBlock> assistantBlocks) {
+        public StreamResult(String content, String reasoning, TokenUsage usage, List<ToolCall> toolCalls) {
+            this(content, reasoning, usage, toolCalls, List.of());
+        }
+
         public StreamResult(String content, String reasoning, TokenUsage usage) {
-            this(content, reasoning, usage, List.of());
+            this(content, reasoning, usage, List.of(), List.of());
         }
     }
 

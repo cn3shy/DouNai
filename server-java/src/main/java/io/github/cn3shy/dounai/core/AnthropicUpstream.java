@@ -4,20 +4,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.github.cn3shy.dounai.core.ProviderClient.AssistantBlock;
 import io.github.cn3shy.dounai.core.ProviderClient.ErrorCode;
 import io.github.cn3shy.dounai.core.ProviderClient.ProviderError;
 import io.github.cn3shy.dounai.core.ProviderClient.ProviderResult;
+import io.github.cn3shy.dounai.core.ProviderClient.StreamListener;
+import io.github.cn3shy.dounai.core.ProviderClient.StreamResult;
 import io.github.cn3shy.dounai.core.ProviderClient.TokenUsage;
+import io.github.cn3shy.dounai.core.ProviderClient.ToolCall;
 import io.github.cn3shy.dounai.core.ProviderStore.Provider;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes.ImagePart;
 
 /**
  * Anthropic Messages 上游适配：把内部 OpenAI 风格的消息与工具转成 Anthropic 请求体，
- * 并解析非流式响应。流式累积器由 Task 3 在同一文件追加。
+ * 解析非流式响应，并提供流式事件累积器。
  */
 public final class AnthropicUpstream {
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {
@@ -110,6 +115,233 @@ public final class AnthropicUpstream {
                     raw.path("cache_read_input_tokens").asLong(-1));
         }
         return new ProviderResult(text.toString(), usage);
+    }
+
+    /**
+     * Anthropic Messages SSE 累积器：按 content block index 维护 thinking / text / tool_use 状态，
+     * 逐事件回调 listener，最后组装成 {@link StreamResult}。
+     */
+    public static final class StreamAccumulator {
+        private final StreamListener listener;
+        private final Map<Integer, BlockState> blocks = new TreeMap<>();
+        private final StringBuilder content = new StringBuilder();
+        private final StringBuilder reasoning = new StringBuilder();
+        private long inputTokens = -1;
+        private long outputTokens = -1;
+        private long cacheReadTokens = -1;
+
+        public StreamAccumulator(StreamListener listener) {
+            this.listener = listener == null ? (contentDelta, reasoningDelta) -> {
+            } : listener;
+        }
+
+        /** 消费一个 SSE 事件；eventName 缺失时回退到 data.type。error 事件抛 ProviderError。 */
+        public void accept(String eventName, JsonNode data) {
+            if (data == null || !data.isObject()) return;
+            String dataType = data.path("type").asText("");
+            String event = dataType.isEmpty() ? (eventName == null ? "" : eventName) : dataType;
+            if ("error".equals(event)) {
+                throw new ProviderError(ErrorCode.UPSTREAM_HTTP_ERROR, upstreamErrorMessage(data));
+            }
+            switch (event) {
+                case "message_start" -> readMessageStart(data);
+                case "content_block_start" -> startBlock(data);
+                case "content_block_delta" -> applyDelta(data);
+                case "message_delta" -> readMessageDelta(data);
+                default -> {
+                    // ping / message_stop / content_block_stop / 未知事件：忽略
+                }
+            }
+        }
+
+        public StreamResult result() {
+            List<ToolCall> toolCalls = new ArrayList<>();
+            List<AssistantBlock> assistantBlocks = new ArrayList<>();
+            for (BlockState state : blocks.values()) {
+                switch (state.type == null ? "" : state.type) {
+                    case "thinking" -> assistantBlocks.add(
+                            new AssistantBlock("thinking", thinkingBlock(state)));
+                    case "tool_use" -> {
+                        if (state.toolName != null && !state.toolName.isBlank()) {
+                            String id = state.toolId == null || state.toolId.isBlank()
+                                    ? "call_" + state.index : state.toolId;
+                            toolCalls.add(new ToolCall(id, state.toolName, toolArguments(state)));
+                            assistantBlocks.add(new AssistantBlock("tool_use", toolUseBlock(state, id)));
+                        }
+                    }
+                    default -> {
+                        // text 块由 content 承载，不需要回传
+                    }
+                }
+            }
+            return new StreamResult(content.toString(), reasoning.toString(),
+                    new TokenUsage(inputTokens, outputTokens, cacheReadTokens), toolCalls, assistantBlocks);
+        }
+
+        private void readMessageStart(JsonNode data) {
+            JsonNode usage = data.path("message").path("usage");
+            inputTokens = token(usage, "input_tokens", inputTokens);
+            cacheReadTokens = token(usage, "cache_read_input_tokens", cacheReadTokens);
+        }
+
+        private void readMessageDelta(JsonNode data) {
+            JsonNode usage = data.path("usage");
+            outputTokens = token(usage, "output_tokens", outputTokens);
+            inputTokens = token(usage, "input_tokens", inputTokens);
+            cacheReadTokens = token(usage, "cache_read_input_tokens", cacheReadTokens);
+        }
+
+        private void startBlock(JsonNode data) {
+            BlockState state = state(data);
+            JsonNode block = data.get("content_block");
+            if (block == null || !block.isObject()) return;
+            String type = block.path("type").asText("");
+            if (!type.isEmpty()) state.type = type;
+            switch (type) {
+                case "thinking" -> {
+                    String thinking = block.path("thinking").asText("");
+                    if (!thinking.isEmpty()) {
+                        state.thinking.append(thinking);
+                        reasoning.append(thinking);
+                        listener.onDelta("", thinking);
+                    }
+                    String signature = block.path("signature").asText("");
+                    if (!signature.isEmpty()) state.signature.append(signature);
+                }
+                case "text" -> {
+                    String text = block.path("text").asText("");
+                    if (!text.isEmpty()) {
+                        state.text.append(text);
+                        content.append(text);
+                        listener.onDelta(text, "");
+                    }
+                }
+                case "tool_use" -> {
+                    state.toolId = block.path("id").asText("");
+                    state.toolName = block.path("name").asText("");
+                    JsonNode input = block.get("input");
+                    if (input != null && input.isObject() && input.size() > 0) {
+                        state.startInput = Json.MAPPER.convertValue(input, MAP_TYPE);
+                    }
+                }
+                default -> {
+                    // 未知块类型：忽略，不影响其余内容
+                }
+            }
+        }
+
+        private void applyDelta(JsonNode data) {
+            BlockState state = state(data);
+            JsonNode delta = data.get("delta");
+            if (delta == null || !delta.isObject()) return;
+            switch (delta.path("type").asText("")) {
+                case "text_delta" -> {
+                    String piece = delta.path("text").asText("");
+                    if (piece.isEmpty()) return;
+                    if (state.type == null || state.type.isEmpty()) state.type = "text";
+                    state.text.append(piece);
+                    content.append(piece);
+                    listener.onDelta(piece, "");
+                }
+                case "thinking_delta" -> {
+                    String piece = delta.path("thinking").asText("");
+                    if (piece.isEmpty()) return;
+                    if (state.type == null || state.type.isEmpty()) state.type = "thinking";
+                    state.thinking.append(piece);
+                    reasoning.append(piece);
+                    listener.onDelta("", piece);
+                }
+                case "signature_delta" -> {
+                    String piece = delta.path("signature").asText("");
+                    if (!piece.isEmpty()) state.signature.append(piece);
+                }
+                case "input_json_delta" -> {
+                    String piece = delta.path("partial_json").asText("");
+                    if (piece.isEmpty()) return;
+                    if (state.type == null || state.type.isEmpty()) state.type = "tool_use";
+                    state.toolArgs.append(piece);
+                }
+                default -> {
+                    // 未知 delta 类型：忽略
+                }
+            }
+        }
+
+        private BlockState state(JsonNode data) {
+            int index = data.path("index").isInt() ? data.path("index").asInt() : 0;
+            return blocks.computeIfAbsent(index, key -> new BlockState(key));
+        }
+
+        private static long token(JsonNode usage, String field, long fallback) {
+            if (usage == null || !usage.isObject()) return fallback;
+            JsonNode node = usage.get(field);
+            return node != null && node.isNumber() ? node.asLong() : fallback;
+        }
+
+        private static Map<String, Object> thinkingBlock(BlockState state) {
+            Map<String, Object> block = Json.obj();
+            block.put("type", "thinking");
+            block.put("thinking", state.thinking.toString());
+            if (state.signature.length() > 0) block.put("signature", state.signature.toString());
+            return block;
+        }
+
+        private static Map<String, Object> toolUseBlock(BlockState state, String id) {
+            Map<String, Object> block = Json.obj();
+            block.put("type", "tool_use");
+            block.put("id", id);
+            block.put("name", state.toolName);
+            block.put("input", toolInput(state));
+            return block;
+        }
+
+        private static String toolArguments(BlockState state) {
+            if (state.toolArgs.length() > 0) return state.toolArgs.toString();
+            if (state.startInput != null) return Json.stringify(state.startInput);
+            return "{}";
+        }
+
+        private static Map<String, Object> toolInput(BlockState state) {
+            if (state.toolArgs.length() > 0) {
+                JsonNode node = Json.tryParse(state.toolArgs.toString());
+                if (node != null && node.isObject()) {
+                    return Json.MAPPER.convertValue(node, MAP_TYPE);
+                }
+                return Json.obj();
+            }
+            return state.startInput == null ? Json.obj() : state.startInput;
+        }
+
+        /** 单个 content block 的累积状态。 */
+        private static final class BlockState {
+            final int index;
+            String type = "";
+            final StringBuilder text = new StringBuilder();
+            final StringBuilder thinking = new StringBuilder();
+            final StringBuilder signature = new StringBuilder();
+            String toolId = "";
+            String toolName = "";
+            final StringBuilder toolArgs = new StringBuilder();
+            Map<String, Object> startInput;
+
+            BlockState(int index) {
+                this.index = index;
+            }
+        }
+    }
+
+    private static String upstreamErrorMessage(JsonNode data) {
+        JsonNode error = data == null ? null : data.get("error");
+        String message = "";
+        if (error != null) {
+            if (error.isTextual()) {
+                message = error.asText();
+            } else if (error.isObject()) {
+                message = error.path("message").asText("");
+            }
+        }
+        if (message.isBlank()) message = data == null ? "" : data.path("message").asText("");
+        return message.isBlank() ? "上游在流式响应中返回错误" : message;
     }
 
     private static List<Map<String, Object>> convertMessages(List<Map<String, Object>> messages,
