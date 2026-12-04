@@ -440,7 +440,8 @@ public class DounaiController {
 
         threads.completeRequest(jobId, outcome.ok() ? "completed" : "failed",
                 outcome.ok() ? outcome.content() : null, route.provider().id(),
-                route.provider().name(), route.provider().model(), outcome.usage(), null);
+                route.provider().name(), route.provider().model(), outcome.usage(), null,
+                outcome.errorMessage());
         if (outcome.ok()) {
             try {
                 threads.appendMessage(resolved.thread().id(), "assistant", outcome.content(), "api", jobId);

@@ -163,7 +163,8 @@ public class AnthropicController {
 
         threads.completeRequest(jobId, outcome.ok() ? "completed" : "failed",
                 outcome.ok() ? outcome.content() : null, route.provider().id(),
-                route.provider().name(), route.provider().model(), outcome.usage(), null);
+                route.provider().name(), route.provider().model(), outcome.usage(), null,
+                outcome.errorMessage());
         if (outcome.ok()) {
             try {
                 threads.appendMessage(resolved.thread().id(), "assistant", outcome.content(), "api", jobId);
@@ -194,7 +195,7 @@ public class AnthropicController {
         } catch (ProviderClient.ProviderError e) {
             String message = e.getMessage() == null || e.getMessage().isBlank() ? "上游调用失败" : e.getMessage();
             threads.completeRequest(jobId, "failed", null, provider.id(), provider.name(),
-                    provider.model(), ProviderClient.TokenUsage.UNKNOWN, null);
+                    provider.model(), ProviderClient.TokenUsage.UNKNOWN, null, message);
             if (e.code() == ProviderClient.ErrorCode.UPSTREAM_TIMEOUT) {
                 HttpUtil.writeJson(response, 504, AnthropicProtocol.timeout());
             } else {

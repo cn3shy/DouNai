@@ -190,22 +190,31 @@ public class ThreadStore {
     public void completeRequest(String jobId, String status, String replyContent,
                                 String providerId, String via, String billingModel,
                                 ProviderClient.TokenUsage usage, Long repliedAt) {
+        completeRequest(jobId, status, replyContent, providerId, via, billingModel, usage, repliedAt, null);
+    }
+
+    /** 请求收尾（带失败原因）；forwardError 非空时写 forward_error / forward_error_at。 */
+    public void completeRequest(String jobId, String status, String replyContent,
+                                String providerId, String via, String billingModel,
+                                ProviderClient.TokenUsage usage, Long repliedAt, String forwardError) {
         long now = repliedAt == null ? System.currentTimeMillis() : repliedAt;
+        Long errorAt = forwardError == null ? null : now;
         if (usage != null && usage.known()) {
             jdbc.update("""
                     UPDATE jobs SET status = ?, reply_content = ?, replied_at = ?, via = ?,
                                     provider_id = ?, model = ?, input_tokens = ?, output_tokens = ?,
-                                    cache_read_tokens = ?, token_source = 'upstream'
+                                    cache_read_tokens = ?, token_source = 'upstream',
+                                    forward_error = ?, forward_error_at = ?
                     WHERE id = ?
                     """, status, replyContent, now, via, providerId, billingModel,
                     Math.max(0, usage.inputTokens()), Math.max(0, usage.outputTokens()),
-                    Math.max(0, usage.cacheReadTokens()), jobId);
+                    Math.max(0, usage.cacheReadTokens()), forwardError, errorAt, jobId);
         } else {
             jdbc.update("""
                     UPDATE jobs SET status = ?, reply_content = ?, replied_at = ?, via = ?,
-                                    provider_id = ?
+                                    provider_id = ?, forward_error = ?, forward_error_at = ?
                     WHERE id = ?
-                    """, status, replyContent, now, via, providerId, jobId);
+                    """, status, replyContent, now, via, providerId, forwardError, errorAt, jobId);
         }
     }
 

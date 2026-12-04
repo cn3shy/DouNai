@@ -110,13 +110,13 @@ public class GatewayStream {
                     result.usage(), promptTokens)) {
                 sse.send(frame);
             }
-            outcome = new StreamOutcome(true, result.content(), result.reasoning(), result.usage());
+            outcome = new StreamOutcome(true, result.content(), result.reasoning(), result.usage(), null);
         } catch (ProviderError e) {
             // 流已开始后无法改状态码：按协议在流里报错
             String message = e.getMessage() == null || e.getMessage().isBlank()
                     ? "上游调用失败" : e.getMessage();
             sse.send(renderer.failure(message));
-            outcome = new StreamOutcome(false, "", "", ProviderClient.TokenUsage.UNKNOWN);
+            outcome = new StreamOutcome(false, "", "", ProviderClient.TokenUsage.UNKNOWN, message);
         } finally {
             heartbeat.cancel(false);
             sse.close();
@@ -125,7 +125,7 @@ public class GatewayStream {
     }
 
     public record StreamOutcome(boolean ok, String content, String reasoning,
-                                ProviderClient.TokenUsage usage) {
+                                ProviderClient.TokenUsage usage, String errorMessage) {
     }
 
     private static int estimate(ProtocolTypes.Prompt prompt) {
