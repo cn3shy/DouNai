@@ -407,7 +407,7 @@ public final class AnthropicUpstream {
             }
             if ("tool".equals(role)) {
                 Map<String, Object> converted = convertToolResult(message);
-                if (converted != null) out.add(converted);
+                if (converted != null) mergeToolResult(out, converted);
                 continue;
             }
             if (!"user".equals(role) && !"assistant".equals(role)) continue;
@@ -416,6 +416,41 @@ public final class AnthropicUpstream {
             if (converted != null) out.add(converted);
         }
         return out;
+    }
+
+    /**
+     * 并行工具调用会连续产生多条 tool 消息：Anthropic 要求同一个 assistant 消息里所有
+     * tool_use 的 tool_result 都放在紧随其后的同一条 user 消息中，因此合并相邻的 tool_result。
+     */
+    private static void mergeToolResult(List<Map<String, Object>> out, Map<String, Object> converted) {
+        if (!out.isEmpty() && "user".equals(string(out.get(out.size() - 1).get("role")))) {
+            Map<String, Object> previous = out.get(out.size() - 1);
+            List<Map<String, Object>> blocks = new ArrayList<>(contentBlocks(previous.get("content")));
+            blocks.addAll(contentBlocks(converted.get("content")));
+            previous.put("content", blocks);
+            return;
+        }
+        out.add(converted);
+    }
+
+    /** 把已有 content（字符串或块数组）统一成可追加的块数组。 */
+    private static List<Map<String, Object>> contentBlocks(Object content) {
+        List<Map<String, Object>> blocks = new ArrayList<>();
+        if (content instanceof List<?> list) {
+            for (Object item : list) {
+                Map<?, ?> map = asMap(item);
+                if (map == null) continue;
+                Map<String, Object> block = Json.obj();
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    if (entry.getKey() != null) block.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+                blocks.add(block);
+            }
+        } else {
+            String text = string(content);
+            if (!text.isEmpty()) blocks.add(textBlock(text));
+        }
+        return blocks;
     }
 
     private static Map<String, Object> convertUser(Map<String, Object> message) {
