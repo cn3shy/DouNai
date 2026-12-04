@@ -121,26 +121,6 @@ defineExpose({ fill, focus });
       </div>
     </div>
     <div class="composer-box">
-      <button class="btn-attach" title="上传图片（PNG / JPG / WebP，最多 3 张）" @click="fileInput?.click()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-        </svg>
-      </button>
-      <button
-        class="btn-websearch"
-        :class="{ active: webSearch }"
-        :disabled="!webSearchAvailable"
-        :title="webSearchAvailable
-          ? (webSearch ? '联网搜索：开（点击关闭）' : '联网搜索：关（点击开启）')
-          : '未配置联网搜索'"
-        @click="$emit('toggle-web-search')"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <path d="M2 12h20" />
-          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-        </svg>
-      </button>
       <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden @change="addFiles(fileInput?.files ?? [])" />
       <textarea
         ref="textarea"
@@ -151,20 +131,42 @@ defineExpose({ fill, focus });
         @keydown="onKeydown"
         @paste="onPaste"
       ></textarea>
-      <button
-        class="btn-send"
-        :class="{ streaming }"
-        :title="streaming ? '停止生成' : '发送'"
-        :disabled="!streaming && !canSend()"
-        @click="onClick"
-      >
-        <svg class="ic-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 19V5M5 12l7-7 7 7" />
-        </svg>
-        <svg class="ic-stop" viewBox="0 0 24 24" fill="currentColor">
-          <rect x="7" y="7" width="10" height="10" rx="2" />
-        </svg>
-      </button>
+      <div class="composer-actions">
+        <button class="btn-attach" title="上传图片（PNG / JPG / WebP，最多 3 张）" @click="fileInput?.click()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+          </svg>
+        </button>
+        <button
+          class="btn-websearch"
+          :class="{ active: webSearch }"
+          :disabled="!webSearchAvailable"
+          :title="webSearchAvailable
+            ? (webSearch ? '联网搜索：开（点击关闭）' : '联网搜索：关（点击开启）')
+            : '未配置联网搜索'"
+          @click="$emit('toggle-web-search')"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M2 12h20" />
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+          </svg>
+        </button>
+        <button
+          class="btn-send"
+          :class="{ streaming }"
+          :title="streaming ? '停止生成' : '发送'"
+          :disabled="!streaming && !canSend()"
+          @click="onClick"
+        >
+          <svg class="ic-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
+          <svg class="ic-stop" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="7" y="7" width="10" height="10" rx="2" />
+          </svg>
+        </button>
+      </div>
     </div>
     <div class="composer-hint">内容由 AI 生成,请注意甄别</div>
   </div>
