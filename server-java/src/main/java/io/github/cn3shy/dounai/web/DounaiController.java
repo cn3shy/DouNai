@@ -41,6 +41,7 @@ import io.github.cn3shy.dounai.core.SettingsService;
 import io.github.cn3shy.dounai.core.SourceService;
 import io.github.cn3shy.dounai.core.ThreadStore;
 import io.github.cn3shy.dounai.core.ToolAgent;
+import io.github.cn3shy.dounai.protocol.AnthropicProtocol;
 import io.github.cn3shy.dounai.protocol.OpenAiProtocol;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes.ChatMessage;
@@ -342,7 +343,7 @@ public class DounaiController {
                 ip, ua, "", callerName,
                 SourceService.fingerprintOf(ip, ua, callerName, "device:" + deviceId));
         ThreadStore.ResolveResult resolved = threads.resolve(new ThreadStore.ResolveParams(
-                source, ProtocolTypes.OPENAI, model, systemPrompt, chatMessages));
+                source, ProtocolTypes.ANTHROPIC, model, systemPrompt, chatMessages));
         if (resolved.created() && threads.newThreadLimitReached(source.ip())) {
             threads.deleteThread(resolved.thread().id());
             HttpUtil.writeJson(response, 429, error("会话创建太频繁，请稍后再试"));
@@ -353,47 +354,75 @@ public class DounaiController {
             return;
         }
 
-        String jobId = threads.recordRequest(resolved.thread().id(), ProtocolTypes.OPENAI, "stream",
+        String jobId = threads.recordRequest(resolved.thread().id(), ProtocolTypes.ANTHROPIC, "stream",
                 body.toString());
 
-        String id = OpenAiProtocol.newCompletionId();
-        long created = System.currentTimeMillis() / 1000;
+        String id = AnthropicProtocol.newMessageId();
         String frameModel = model;
 
+        // 与 /v1/messages 相同的 Anthropic 渲染器：thinking 块占 index 0（仅有思考时），正文块随后。
         ProtocolRenderer renderer = new ProtocolRenderer() {
+            boolean thinkingOpened;
+            boolean textOpened;
+            int textIndex = 0;
+
             @Override
             public String initial() {
-                return OpenAiProtocol.completionRoleFrame(id, created, frameModel);
+                return AnthropicProtocol.messageStartFrame(id, frameModel, 0);
             }
 
             @Override
             public String ping() {
-                return OpenAiProtocol.SSE_PING_COMMENT;
+                return AnthropicProtocol.pingFrame();
             }
 
             @Override
             public String reasoning(String text) {
-                return OpenAiProtocol.completionDeltaFrame(id, created, frameModel, text, null);
+                StringBuilder frames = new StringBuilder();
+                if (!thinkingOpened) {
+                    thinkingOpened = true;
+                    textIndex = 1;
+                    frames.append(AnthropicProtocol.thinkingOpenBlockFrame());
+                }
+                frames.append(AnthropicProtocol.thinkingDeltaFrame(text));
+                return frames.toString();
             }
 
             @Override
             public String content(String text) {
-                return OpenAiProtocol.completionDeltaFrame(id, created, frameModel, null, text);
+                StringBuilder frames = new StringBuilder();
+                if (thinkingOpened && !textOpened) {
+                    frames.append(AnthropicProtocol.thinkingCloseBlockFrame());
+                }
+                if (!textOpened) {
+                    textOpened = true;
+                    frames.append(AnthropicProtocol.messageOpenTextBlockAt(textIndex));
+                }
+                frames.append(AnthropicProtocol.messageDeltaFrameAt(textIndex, text));
+                return frames.toString();
             }
 
             @Override
             public List<String> finish(String fullContent, String fullReasoning,
                                        ProviderClient.TokenUsage usage, int promptTokens) {
-                return OpenAiProtocol.completionFinishFrames(new OpenAiProtocol.CompletionParams(
-                        id, created, frameModel, fullContent, promptTokens,
-                        ProtocolTypes.estimateTokens(fullContent), true));
+                List<String> frames = new ArrayList<>();
+                if (thinkingOpened && !textOpened) {
+                    frames.add(AnthropicProtocol.thinkingCloseBlockFrame());
+                }
+                if (textOpened) frames.add(AnthropicProtocol.messageCloseBlockAt(textIndex));
+                int outputTokens = fullContent.isEmpty() && !fullReasoning.isEmpty()
+                        ? ProtocolTypes.estimateTokens(fullReasoning)
+                        : ProtocolTypes.estimateTokens(fullContent);
+                frames.addAll(AnthropicProtocol.messageFinishFrames(new AnthropicProtocol.MessageParams(
+                        id, frameModel, fullContent, promptTokens, outputTokens)));
+                return frames;
             }
 
             @Override
             public String failure(String message) {
                 // 公开页面不透传上游错误原文（可能带 Key 片段/内部地址），细节只进服务端日志
                 log.warn("豆奶上游失败：{}", message);
-                return OpenAiProtocol.sseFrame(OpenAiProtocol.upstreamFailure("模型暂时不可用，请稍后再试"));
+                return AnthropicProtocol.eventFrame("error", AnthropicProtocol.upstreamFailure());
             }
         };
 
@@ -511,7 +540,8 @@ public class DounaiController {
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("X-Dounai-Blocked", "1");
         OutputStream out = response.getOutputStream();
-        out.write("data: [DONE]\n\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        out.write(AnthropicProtocol.eventFrame("message_stop", Map.of("type", "message_stop"))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         out.flush();
     }
 

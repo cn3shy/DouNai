@@ -82,6 +82,52 @@ export async function streamChat(
   let buffer = '';
   let content = '';
   let reasoning = '';
+  let eventName = '';
+  let dataLines: string[] = [];
+
+  /** 处理一个 Anthropic SSE 事件（空行分隔）。 */
+  const dispatch = (event: string, payload: string): void => {
+    if (payload === '') return;
+    let data: {
+      type?: string;
+      delta?: { type?: string; text?: string; thinking?: string };
+      content_block?: { type?: string; text?: string; thinking?: string };
+      error?: { message?: string };
+    };
+    try {
+      data = JSON.parse(payload) as typeof data;
+    } catch {
+      return;
+    }
+    // 流内错误帧：带着服务端原因直接抛出
+    const serverError = data.error?.message;
+    if (event === 'error' || data.type === 'error') {
+      throw new StreamError(serverError && serverError !== '' ? serverError : '模型暂时不可用，请稍后再试');
+    }
+    if (event === 'content_block_start' || data.type === 'content_block_start') {
+      const block = data.content_block;
+      if (block?.type === 'thinking' && typeof block.thinking === 'string' && block.thinking !== '') {
+        reasoning += block.thinking;
+        handlers.onDelta(content, reasoning);
+      }
+      if (block?.type === 'text' && typeof block.text === 'string' && block.text !== '') {
+        content += block.text;
+        handlers.onDelta(content, reasoning);
+      }
+      return;
+    }
+    if (event === 'content_block_delta' || data.type === 'content_block_delta') {
+      const delta = data.delta;
+      if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking !== '') {
+        reasoning += delta.thinking;
+        handlers.onDelta(content, reasoning);
+      }
+      if (delta?.type === 'text_delta' && typeof delta.text === 'string' && delta.text !== '') {
+        content += delta.text;
+        handlers.onDelta(content, reasoning);
+      }
+    }
+  };
 
   for (;;) {
     const { done, value } = await reader.read();
@@ -90,40 +136,21 @@ export async function streamChat(
 
     let newline: number;
     while ((newline = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, newline).trim();
+      let line = buffer.slice(0, newline);
       buffer = buffer.slice(newline + 1);
-      if (!line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (payload === '' || payload === '[DONE]') continue;
-
-      let data: {
-        choices?: Array<{ delta?: Record<string, unknown>; message?: Record<string, unknown> }>;
-        error?: { message?: string };
-      };
-      try {
-        data = JSON.parse(payload) as typeof data;
-      } catch {
-        continue;
-      }
-      // 网关在流里回的错误帧：带着服务端原因直接抛出
-      const serverError = data.error?.message;
-      if (typeof serverError === 'string' && serverError !== '') {
-        throw new StreamError(serverError);
-      }
-      const choice = data.choices?.[0];
-      const delta = choice?.delta ?? choice?.message ?? {};
-      const reason = (delta.reasoning_content ?? delta.reasoning) as string | undefined;
-      const text = delta.content as string | undefined;
-      if (typeof reason === 'string' && reason !== '') {
-        reasoning += reason;
-        handlers.onDelta(content, reasoning);
-      }
-      if (typeof text === 'string' && text !== '') {
-        content += text;
-        handlers.onDelta(content, reasoning);
+      if (line.endsWith('\r')) line = line.slice(0, -1);
+      if (line === '') {
+        dispatch(eventName, dataLines.join('\n'));
+        eventName = '';
+        dataLines = [];
+      } else if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trim());
       }
     }
   }
+  dispatch(eventName, dataLines.join('\n'));
   return { status: 'ok', conversationId };
 }
 
