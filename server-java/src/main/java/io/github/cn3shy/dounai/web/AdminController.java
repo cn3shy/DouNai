@@ -410,7 +410,8 @@ public class AdminController {
         try {
             Provider provider = providers.createProvider(new ProviderStore.ProviderInput(
                     text(body, "name"), text(body, "baseUrl"), text(body, "apiKey"), text(body, "model"),
-                    body == null || !body.has("pageVisible") ? null : body.path("pageVisible").asBoolean(true)));
+                    body == null || !body.has("pageVisible") ? null : body.path("pageVisible").asBoolean(true),
+                    text(body, "displayName")));
             return ResponseEntity.ok(Map.of("provider", ProviderStore.toPublic(provider)));
         } catch (ProviderValidationException e) {
             return providerErrorReply(e);
@@ -434,7 +435,8 @@ public class AdminController {
                 body.has("baseUrl") ? body.get("baseUrl").asText() : null,
                 body.has("apiKey") ? body.get("apiKey").asText() : null,
                 body.has("model") ? body.get("model").asText() : null,
-                body.has("pageVisible") ? body.path("pageVisible").asBoolean() : null);
+                body.has("pageVisible") ? body.path("pageVisible").asBoolean() : null,
+                body.has("displayName") ? body.get("displayName").asText() : null);
         try {
             Provider provider = providers.updateProvider(id, patch);
             if (provider == null) return ResponseEntity.status(404).body(Map.of("error", "not_found"));

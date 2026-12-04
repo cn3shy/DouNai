@@ -232,4 +232,14 @@ class ProtocolTest {
         assertThat(OpenAiProtocol.lastUserImages(Json.parse("{\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}")))
                 .isEmpty();
     }
+
+    @Test
+    void renderModelsIncludesDisplayName() {
+        var body = OpenAiProtocol.renderModelsDetailed(
+                List.of(new OpenAiProtocol.ModelRef("alias-a", "豆奶-Pro")), 1L);
+        @SuppressWarnings("unchecked")
+        var first = (java.util.Map<String, Object>) ((java.util.List<?>) body.get("data")).get(0);
+        assertThat(first.get("id")).isEqualTo("alias-a");
+        assertThat(first.get("display_name")).isEqualTo("豆奶-Pro");
+    }
 }

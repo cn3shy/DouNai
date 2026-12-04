@@ -197,8 +197,8 @@ public class OpenAiController {
         if (!CallerAuth.requireCallerKey(settings, request)) {
             return ResponseEntity.status(401).body(OpenAiProtocol.invalidKey());
         }
-        return ResponseEntity.ok(OpenAiProtocol.renderModels(
-                allAliases(), System.currentTimeMillis() / 1000));
+        return ResponseEntity.ok(OpenAiProtocol.renderModelsDetailed(
+                allModelRefs(), System.currentTimeMillis() / 1000));
     }
 
     @GetMapping("/v1/models/{id}")
@@ -206,12 +206,22 @@ public class OpenAiController {
         if (!CallerAuth.requireCallerKey(settings, request)) {
             return ResponseEntity.status(401).body(OpenAiProtocol.invalidKey());
         }
-        return ResponseEntity.ok(OpenAiProtocol.renderModel(id, System.currentTimeMillis() / 1000));
+        String displayName = null;
+        for (ProviderStore.Provider provider : providers.listProviders()) {
+            if (provider.name().equals(id)) {
+                displayName = provider.label();
+                break;
+            }
+        }
+        return ResponseEntity.ok(OpenAiProtocol.renderModel(
+                id, displayName, System.currentTimeMillis() / 1000));
     }
 
-    private List<String> allAliases() {
-        List<String> out = new java.util.ArrayList<>();
-        for (ProviderStore.Provider provider : providers.listProviders()) out.add(provider.name());
+    private List<OpenAiProtocol.ModelRef> allModelRefs() {
+        List<OpenAiProtocol.ModelRef> out = new java.util.ArrayList<>();
+        for (ProviderStore.Provider provider : providers.listProviders()) {
+            out.add(new OpenAiProtocol.ModelRef(provider.name(), provider.label()));
+        }
         return out;
     }
 }

@@ -4,7 +4,7 @@ import { removeProvider, saveProvider, state, testProvider } from '../store';
 import type { ProviderInfo } from '../types';
 
 const editingId = ref<string | null>(null);
-const form = ref({ name: '', baseUrl: '', apiKey: '', model: '', pageVisible: true });
+const form = ref({ name: '', displayName: '', baseUrl: '', apiKey: '', model: '', pageVisible: true });
 const busy = ref(false);
 const msg = ref('');
 const testResults = ref<Record<string, { ok: boolean; text: string }>>({});
@@ -17,12 +17,19 @@ function resultOf(id: string): { ok: boolean; text: string } | null {
 
 function resetForm(): void {
   editingId.value = null;
-  form.value = { name: '', baseUrl: '', apiKey: '', model: '', pageVisible: true };
+  form.value = { name: '', displayName: '', baseUrl: '', apiKey: '', model: '', pageVisible: true };
 }
 
 function startEdit(p: ProviderInfo): void {
   editingId.value = p.id;
-  form.value = { name: p.name, baseUrl: p.baseUrl, apiKey: '', model: p.model, pageVisible: p.pageVisible };
+  form.value = {
+    name: p.name,
+    displayName: p.displayName ?? '',
+    baseUrl: p.baseUrl,
+    apiKey: '',
+    model: p.model,
+    pageVisible: p.pageVisible,
+  };
   msg.value = '';
 }
 
@@ -32,6 +39,7 @@ async function save(): Promise<void> {
   const res = await saveProvider(
     {
       name: form.value.name.trim(),
+      displayName: form.value.displayName.trim(),
       baseUrl: form.value.baseUrl.trim(),
       apiKey: form.value.apiKey,
       model: form.value.model.trim(),
@@ -74,7 +82,8 @@ async function test(p: ProviderInfo): Promise<void> {
       <div v-for="p in state.providers" :key="p.id" class="provider-card">
         <div class="provider-main">
           <div class="provider-title">
-            <b>{{ p.name }}</b>
+            <b>{{ p.displayName || p.name }}</b>
+            <span v-if="p.displayName" class="tag" title="公开别名">{{ p.name }}</span>
             <span class="tag">{{ p.model }}</span>
             <span v-if="p.pageVisible" class="tag page-visible-tag">豆奶页可见</span>
           </div>
@@ -100,8 +109,12 @@ async function test(p: ProviderInfo): Promise<void> {
       <h4>{{ isEditing ? '编辑厂商' : '添加厂商' }}</h4>
       <div class="provider-form-grid">
         <label>
-          公开别名（访客与调用方看到的模型名）
+          公开别名（路由与 /v1 的 model id）
           <input v-model="form.name" placeholder="豆奶-Pro" />
+        </label>
+        <label>
+          前端显示名（访客可见；留空则显示公开别名）
+          <input v-model="form.displayName" placeholder="豆奶-Pro" />
         </label>
         <label>
           上游模型名

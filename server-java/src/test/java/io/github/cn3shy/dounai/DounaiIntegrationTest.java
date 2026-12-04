@@ -117,12 +117,20 @@ class DounaiIntegrationTest {
 
     private String createProvider(String cookie, String name, String baseUrl, boolean pageVisible)
             throws Exception {
-        HttpResponse<String> response = call("POST", "/admin/api/providers", Json.stringify(Map.of(
-                "name", name,
-                "baseUrl", baseUrl,
-                "apiKey", "test-upstream-key",
-                "model", "upstream-model",
-                "pageVisible", pageVisible)), cookie);
+        return createProvider(cookie, name, null, baseUrl, pageVisible);
+    }
+
+    private String createProvider(String cookie, String name, String displayName,
+                                  String baseUrl, boolean pageVisible) throws Exception {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("name", name);
+        if (displayName != null) body.put("displayName", displayName);
+        body.put("baseUrl", baseUrl);
+        body.put("apiKey", "test-upstream-key");
+        body.put("model", "upstream-model");
+        body.put("pageVisible", pageVisible);
+        HttpResponse<String> response = call("POST", "/admin/api/providers",
+                Json.stringify(body), cookie);
         assertThat(response.statusCode()).isEqualTo(200);
         return Json.parse(response.body()).path("provider").path("id").asText();
     }
@@ -736,5 +744,17 @@ class DounaiIntegrationTest {
         }
         assertThat(call("POST", "/api/event_logging/batch", "{}", null).statusCode()).isEqualTo(200);
         assertThat(call("PUT", "/api/event_logging", "{}", null).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void pageConfigUsesDisplayName() throws Exception {
+        String cookie = login();
+        createProvider(cookie, "alias-a", "豆奶-Pro", "http://127.0.0.1:1/v1", true);
+
+        HttpResponse<String> response = call("GET", "/api/config", null, null);
+        assertThat(response.statusCode()).isEqualTo(200);
+        var models = Json.parse(response.body()).path("models");
+        assertThat(models.get(0).path("alias").asText()).isEqualTo("alias-a");
+        assertThat(models.get(0).path("label").asText()).isEqualTo("豆奶-Pro");
     }
 }

@@ -26,7 +26,8 @@ public class ProviderStore {
     }
 
     public record PublicProvider(String id, String name, String baseUrl, String model, boolean pageVisible,
-                                 boolean hasApiKey, String apiKeyMasked, long createdAt, long updatedAt) {
+                                 boolean hasApiKey, String apiKeyMasked, long createdAt, long updatedAt,
+                                 String displayName) {
     }
 
     /** pageVisible 缺省为 true：新添加的厂商默认对豆奶页开放。 */
@@ -140,7 +141,8 @@ public class ProviderStore {
         return new PublicProvider(provider.id(), provider.name(), provider.baseUrl(), provider.model(),
                 provider.pageVisible(),
                 provider.apiKey() != null && !provider.apiKey().isEmpty(),
-                maskApiKey(provider.apiKey()), provider.createdAt(), provider.updatedAt());
+                maskApiKey(provider.apiKey()), provider.createdAt(), provider.updatedAt(),
+                provider.displayName());
     }
 
     private void assertNameFree(String name, String exceptId) {

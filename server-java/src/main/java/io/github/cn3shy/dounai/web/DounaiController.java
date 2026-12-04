@@ -112,7 +112,7 @@ public class DounaiController {
         for (ProviderStore.Provider provider : router.pageModels()) {
             Map<String, Object> item = Json.obj();
             item.put("alias", provider.name());
-            item.put("label", provider.name());
+            item.put("label", provider.label());
             models.add(item);
         }
         Map<String, Object> body = Json.obj();

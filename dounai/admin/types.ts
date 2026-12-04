@@ -39,6 +39,8 @@ export interface Message {
 export interface ProviderInfo {
   id: string;
   name: string;
+  /** 前端展示名；留空时页面回落到 name。 */
+  displayName: string;
   baseUrl: string;
   model: string;
   pageVisible: boolean;
@@ -50,6 +52,7 @@ export interface ProviderInfo {
 
 export interface ProviderInput {
   name: string;
+  displayName: string;
   baseUrl: string;
   apiKey: string;
   model: string;

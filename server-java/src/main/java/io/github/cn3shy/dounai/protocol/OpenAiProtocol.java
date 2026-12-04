@@ -288,12 +288,23 @@ public final class OpenAiProtocol {
         return frames;
     }
 
+    /** 对外模型项：id 是公开别名，displayName 只用于展示。 */
+    public record ModelRef(String id, String displayName) {
+    }
+
     public static Map<String, Object> renderModel(String modelName, long created) {
+        return renderModel(modelName, null, created);
+    }
+
+    public static Map<String, Object> renderModel(String modelName, String displayName, long created) {
         Map<String, Object> model = Json.obj();
         model.put("id", modelName);
         model.put("object", "model");
         model.put("created", created);
         model.put("owned_by", "dounai");
+        if (displayName != null && !displayName.isBlank()) {
+            model.put("display_name", displayName);
+        }
         return model;
     }
 
@@ -302,6 +313,16 @@ public final class OpenAiProtocol {
         if (aliases == null || aliases.isEmpty()) aliases = List.of("dounai");
         List<Map<String, Object>> data = new java.util.ArrayList<>();
         for (String alias : aliases) data.add(renderModel(alias, created));
+        Map<String, Object> body = Json.obj();
+        body.put("object", "list");
+        body.put("data", data);
+        return body;
+    }
+
+    public static Map<String, Object> renderModelsDetailed(List<ModelRef> models, long created) {
+        if (models == null || models.isEmpty()) models = List.of(new ModelRef("dounai", null));
+        List<Map<String, Object>> data = new java.util.ArrayList<>();
+        for (ModelRef model : models) data.add(renderModel(model.id(), model.displayName(), created));
         Map<String, Object> body = Json.obj();
         body.put("object", "list");
         body.put("data", data);
