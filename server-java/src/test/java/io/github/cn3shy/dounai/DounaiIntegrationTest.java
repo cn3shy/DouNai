@@ -77,6 +77,9 @@ class DounaiIntegrationTest {
         jdbc.update("DELETE FROM conversations");
         jdbc.update("DELETE FROM device_memory");
         settings.setDefaultProviderId("");
+        // 本批任务尚未把豆奶页下游切到 Anthropic，现有集成用例的 mock 上游仍是 OpenAI 兼容；
+        // Task 7 重写这些用例时改为 anthropic。
+        settings.setProviderProtocol("openai");
         settings.setPageRateLimit(1000);
         settings.setSensitiveWordsText("");
         settings.setSensitiveFilterEnabled(true);

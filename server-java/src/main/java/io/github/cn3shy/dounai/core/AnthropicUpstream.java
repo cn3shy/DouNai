@@ -117,6 +117,55 @@ public final class AnthropicUpstream {
         return new ProviderResult(text.toString(), usage);
     }
 
+    /** 流式端点忽略 stream=true 直接回 JSON 时的一次性结果：正文、思考、工具调用与原始块。 */
+    public static StreamResult parseNonStreamResult(JsonNode data) {
+        StringBuilder text = new StringBuilder();
+        StringBuilder reasoning = new StringBuilder();
+        List<ToolCall> toolCalls = new ArrayList<>();
+        List<AssistantBlock> assistantBlocks = new ArrayList<>();
+        JsonNode content = data == null ? null : data.get("content");
+        if (content != null && content.isArray()) {
+            for (JsonNode block : content) {
+                if (block == null || !block.isObject()) continue;
+                switch (block.path("type").asText("")) {
+                    case "text" -> text.append(block.path("text").asText(""));
+                    case "thinking" -> {
+                        reasoning.append(block.path("thinking").asText(""));
+                        assistantBlocks.add(new AssistantBlock("thinking", objectMap(block)));
+                    }
+                    case "tool_use" -> {
+                        String name = block.path("name").asText("");
+                        if (name.isBlank()) continue;
+                        String id = block.path("id").asText("");
+                        if (id.isBlank()) id = "call_" + toolCalls.size();
+                        JsonNode input = block.get("input");
+                        toolCalls.add(new ToolCall(id, name, input == null ? "{}" : Json.stringify(input)));
+                        assistantBlocks.add(new AssistantBlock("tool_use", objectMap(block)));
+                    }
+                    default -> {
+                        // 未知块类型：忽略
+                    }
+                }
+            }
+        }
+        if (text.toString().trim().isEmpty() && reasoning.toString().trim().isEmpty()
+                && toolCalls.isEmpty()) {
+            throw new ProviderError(ErrorCode.UPSTREAM_EMPTY, "上游返回了空内容");
+        }
+        TokenUsage usage = TokenUsage.UNKNOWN;
+        if (data != null && data.has("usage")) {
+            JsonNode raw = data.get("usage");
+            usage = new TokenUsage(raw.path("input_tokens").asLong(-1),
+                    raw.path("output_tokens").asLong(-1),
+                    raw.path("cache_read_input_tokens").asLong(-1));
+        }
+        return new StreamResult(text.toString(), reasoning.toString(), usage, toolCalls, assistantBlocks);
+    }
+
+    private static Map<String, Object> objectMap(JsonNode node) {
+        return Json.MAPPER.convertValue(node, MAP_TYPE);
+    }
+
     /**
      * Anthropic Messages SSE 累积器：按 content block index 维护 thinking / text / tool_use 状态，
      * 逐事件回调 listener，最后组装成 {@link StreamResult}。

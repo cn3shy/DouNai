@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -119,6 +120,46 @@ public class ProviderClient {
         return t;
     });
 
+    private final SettingsService settings;
+    private final String forcedProtocol;
+
+    /** 测试/兼容：无设置来源时按 OpenAI 兼容协议，保持旧测试行为。 */
+    public ProviderClient() {
+        this(null, null);
+    }
+
+    @Autowired
+    public ProviderClient(SettingsService settings) {
+        this(settings, null);
+    }
+
+    /** 测试专用：强制指定协议，绕过数据库设置。 */
+    ProviderClient(String forcedProtocol) {
+        this(null, forcedProtocol);
+    }
+
+    private ProviderClient(SettingsService settings, String forcedProtocol) {
+        this.settings = settings;
+        this.forcedProtocol = forcedProtocol;
+    }
+
+    private boolean anthropic() {
+        if (forcedProtocol != null) return "anthropic".equalsIgnoreCase(forcedProtocol);
+        return settings != null && "anthropic".equals(settings.getProviderProtocol());
+    }
+
+    private int providerMaxTokens() {
+        return settings == null
+                ? SettingsService.DEFAULT_PROVIDER_MAX_TOKENS : settings.getProviderMaxTokens();
+    }
+
+    /** 显式参数 > 请求体里的 max_tokens > 全局默认。 */
+    private static int resolveMaxTokens(Prompt prompt, int explicit, int fallback) {
+        if (explicit > 0) return explicit;
+        if (prompt != null && prompt.maxTokens() != null && prompt.maxTokens() > 0) return prompt.maxTokens();
+        return fallback;
+    }
+
     /** 上游回报的 token 用量；-1 表示该字段未知（上游没报）。 */
     public record TokenUsage(long inputTokens, long outputTokens, long cacheReadTokens) {
         public static final TokenUsage UNKNOWN = new TokenUsage(-1, -1, -1);
@@ -186,16 +227,43 @@ public class ProviderClient {
     public ProviderResult callProvider(Provider provider, Prompt prompt, long timeoutMs, AbortHandle abort,
                                        int maxTokens) {
         long budget = timeoutMs > 0 ? timeoutMs : PROVIDER_TIMEOUT_MS;
+        if (anthropic()) {
+            return callProviderAnthropic(provider, prompt, budget, abort, maxTokens);
+        }
         HttpRequest request = request(provider, prompt, false, maxTokens)
                 .timeout(Duration.ofMillis(budget))
                 .build();
+        HttpResponse<String> response = sendString(request, budget, abort);
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new ProviderError(ErrorCode.UPSTREAM_HTTP_ERROR,
+                    upstreamErrorMessage(response.statusCode(), response.body()), response.statusCode());
+        }
+        JsonNode data = parseOrBadResponse(response.body());
+        return new ProviderResult(completionFromParsed(data), usageFromJson(data));
+    }
+
+    private ProviderResult callProviderAnthropic(Provider provider, Prompt prompt, long budget,
+                                                 AbortHandle abort, int maxTokens) {
+        int resolved = resolveMaxTokens(prompt, maxTokens, providerMaxTokens());
+        Map<String, Object> body = AnthropicUpstream.body(provider, null,
+                providerMessages(prompt), null, resolved, false);
+        HttpRequest request = anthropicRequest(provider, body, false)
+                .timeout(Duration.ofMillis(budget))
+                .build();
+        HttpResponse<String> response = sendString(request, budget, abort);
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new ProviderError(ErrorCode.UPSTREAM_HTTP_ERROR,
+                    upstreamErrorMessage(response.statusCode(), response.body()), response.statusCode());
+        }
+        return AnthropicUpstream.parseNonStream(parseOrBadResponse(response.body()));
+    }
+
+    private HttpResponse<String> sendString(HttpRequest request, long budget, AbortHandle abort) {
         CompletableFuture<HttpResponse<String>> future =
                 http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         abort.setPending(future);
-
-        HttpResponse<String> response;
         try {
-            response = future.get();
+            return future.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ProviderError(ErrorCode.UPSTREAM_ABORTED, "上游调用已中止");
@@ -215,17 +283,14 @@ public class ProviderClient {
                     : sanitize(cause == null ? "未知错误" : cause.getMessage(), 200);
             throw new ProviderError(ErrorCode.UPSTREAM_UNREACHABLE, "无法连接上游：" + detail);
         }
-
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new ProviderError(ErrorCode.UPSTREAM_HTTP_ERROR,
-                    upstreamErrorMessage(response.statusCode(), response.body()), response.statusCode());
-        }
-        JsonNode data = parseOrBadResponse(response.body());
-        return new ProviderResult(completionFromParsed(data), usageFromJson(data));
     }
 
     public StreamResult callProviderStream(Provider provider, Prompt prompt, long timeoutMs,
                                            AbortHandle abort, StreamListener listener) {
+        if (anthropic()) {
+            return streamAnthropic(provider, providerMessages(prompt), null,
+                    resolveMaxTokens(prompt, -1, providerMaxTokens()), timeoutMs, abort, listener);
+        }
         return stream(provider, providerMessages(prompt), null, timeoutMs, abort, listener);
     }
 
@@ -233,7 +298,124 @@ public class ProviderClient {
     public StreamResult callProviderStreamWithTools(Provider provider, List<Map<String, Object>> messages,
                                                     List<Map<String, Object>> tools, long timeoutMs,
                                                     AbortHandle abort, StreamListener listener) {
+        if (anthropic()) {
+            return streamAnthropic(provider, messages, tools,
+                    resolveMaxTokens(null, -1, providerMaxTokens()), timeoutMs, abort, listener);
+        }
         return stream(provider, messages, tools, timeoutMs, abort, listener);
+    }
+
+    private StreamResult streamAnthropic(Provider provider, List<Map<String, Object>> messages,
+                                         List<Map<String, Object>> tools, int maxTokens, long timeoutMs,
+                                         AbortHandle abort, StreamListener listener) {
+        long budget = timeoutMs > 0 ? timeoutMs : PROVIDER_TIMEOUT_MS;
+        AtomicBoolean idleTimedOut = new AtomicBoolean(false);
+        ScheduledFuture<?>[] idleTask = new ScheduledFuture<?>[1];
+        Runnable armIdle = () -> {
+            if (idleTask[0] != null) idleTask[0].cancel(false);
+            idleTask[0] = watchdog.schedule(() -> {
+                idleTimedOut.set(true);
+                abort.abort();
+            }, budget, TimeUnit.MILLISECONDS);
+        };
+
+        Map<String, Object> body = AnthropicUpstream.body(provider, null, messages, tools, maxTokens, true);
+        HttpRequest request = anthropicRequest(provider, body, true).build();
+        try {
+            HttpResponse<InputStream> response = openStream(request, budget, abort, idleTimedOut, armIdle);
+            int status = response.statusCode();
+            if (status < 200 || status >= 300) {
+                String text = readAll(response.body());
+                throw new ProviderError(ErrorCode.UPSTREAM_HTTP_ERROR, upstreamErrorMessage(status, text), status);
+            }
+
+            String contentType = response.headers().firstValue("content-type").orElse("").toLowerCase();
+            InputStream input = response.body();
+            abort.setBody(input);
+
+            // 忽略 stream=true 直接回 JSON 的端点：按非流式解析，再一次性下发
+            if (contentType.contains("application/json")) {
+                StreamResult result = AnthropicUpstream.parseNonStreamResult(parseOrBadResponse(readAll(input)));
+                if (!result.reasoning().isEmpty()) listener.onDelta("", result.reasoning());
+                if (!result.content().isEmpty()) listener.onDelta(result.content(), "");
+                return result;
+            }
+
+            AnthropicUpstream.StreamAccumulator acc = new AnthropicUpstream.StreamAccumulator(listener);
+            String event = "";
+            StringBuilder data = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    armIdle.run();
+                    if (line.endsWith("\r")) line = line.substring(0, line.length() - 1);
+                    if (line.isEmpty()) {
+                        dispatchAnthropicEvent(acc, event, data);
+                        event = "";
+                        data.setLength(0);
+                    } else if (line.startsWith("event:")) {
+                        event = line.substring(6).trim();
+                    } else if (line.startsWith("data:")) {
+                        if (data.length() > 0) data.append('\n');
+                        data.append(line.substring(5).trim());
+                    }
+                }
+                dispatchAnthropicEvent(acc, event, data);
+            } catch (ProviderError e) {
+                throw e;
+            } catch (IOException e) {
+                if (idleTimedOut.get() || abort.isAborted()) throw abortError(idleTimedOut, budget);
+                throw new ProviderError(ErrorCode.UPSTREAM_UNREACHABLE,
+                        "读取上游流式响应失败：" + sanitize(e.getMessage(), 200));
+            }
+
+            StreamResult result = acc.result();
+            if (result.content().trim().isEmpty() && result.reasoning().trim().isEmpty()
+                    && result.toolCalls().isEmpty()) {
+                throw new ProviderError(ErrorCode.UPSTREAM_EMPTY, "上游返回了空内容");
+            }
+            return result;
+        } finally {
+            if (idleTask[0] != null) idleTask[0].cancel(false);
+            abort.closeBody();
+        }
+    }
+
+    private static void dispatchAnthropicEvent(AnthropicUpstream.StreamAccumulator acc,
+                                               String event, CharSequence data) {
+        if (data == null || data.length() == 0) return;
+        JsonNode node;
+        try {
+            node = Json.parse(data.toString());
+        } catch (Exception e) {
+            throw new ProviderError(ErrorCode.UPSTREAM_BAD_RESPONSE, "上游流式响应的数据不是合法 JSON");
+        }
+        acc.accept(event, node);
+    }
+
+    private HttpResponse<InputStream> openStream(HttpRequest request, long budget, AbortHandle abort,
+                                                 AtomicBoolean idleTimedOut, Runnable armIdle) {
+        CompletableFuture<HttpResponse<InputStream>> future =
+                http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
+        abort.setPending(future);
+        armIdle.run();
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ProviderError(ErrorCode.UPSTREAM_ABORTED, "上游调用已中止");
+        } catch (CancellationException e) {
+            throw abortError(idleTimedOut, budget);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof HttpTimeoutException) {
+                throw new ProviderError(ErrorCode.UPSTREAM_TIMEOUT,
+                        "上游 " + Math.round(budget / 1000.0) + " 秒内没有响应");
+            }
+            if (abort.isAborted() || idleTimedOut.get()) throw abortError(idleTimedOut, budget);
+            String detail = sanitize(cause == null ? "未知错误" : cause.getMessage(), 200);
+            throw new ProviderError(ErrorCode.UPSTREAM_UNREACHABLE, "无法连接上游：" + detail);
+        }
     }
 
     private StreamResult stream(Provider provider, List<Map<String, Object>> messages,
@@ -251,32 +433,9 @@ public class ProviderClient {
         };
 
         HttpRequest request = request(provider, messages, tools, true).build();
-        CompletableFuture<HttpResponse<InputStream>> future =
-                http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
-        abort.setPending(future);
-        armIdle.run();
 
         try {
-            HttpResponse<InputStream> response;
-            try {
-                response = future.get();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new ProviderError(ErrorCode.UPSTREAM_ABORTED, "上游调用已中止");
-            } catch (CancellationException e) {
-                throw abortError(idleTimedOut, budget);
-            } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof HttpTimeoutException) {
-                    throw new ProviderError(ErrorCode.UPSTREAM_TIMEOUT,
-                            "上游 " + Math.round(budget / 1000.0) + " 秒内没有响应");
-                }
-                if (abort.isAborted() || idleTimedOut.get()) {
-                    throw abortError(idleTimedOut, budget);
-                }
-                String detail = sanitize(cause == null ? "未知错误" : cause.getMessage(), 200);
-                throw new ProviderError(ErrorCode.UPSTREAM_UNREACHABLE, "无法连接上游：" + detail);
-            }
+            HttpResponse<InputStream> response = openStream(request, budget, abort, idleTimedOut, armIdle);
 
             int status = response.statusCode();
             if (status < 200 || status >= 300) {
@@ -416,6 +575,15 @@ public class ProviderClient {
             String arguments = function.path("arguments").asText("");
             if (!arguments.isEmpty()) builder.arguments.append(arguments);
         }
+    }
+
+    private HttpRequest.Builder anthropicRequest(Provider provider, Map<String, Object> body, boolean stream) {
+        return HttpRequest.newBuilder(URI.create(AnthropicUpstream.endpoint(provider)))
+                .header("content-type", "application/json")
+                .header("accept", stream ? "text/event-stream" : "application/json")
+                .header("x-api-key", provider.apiKey())
+                .header("anthropic-version", "2023-06-01")
+                .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(body), StandardCharsets.UTF_8));
     }
 
     private HttpRequest.Builder request(Provider provider, Prompt prompt, boolean stream) {

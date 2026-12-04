@@ -70,7 +70,10 @@ public final class ProtocolTypes {
     }
 
     /** 内部统一模型：协议适配层负责"协议形状 ↔ 此模型"的翻译。 */
-    public record Prompt(String model, String system, List<ChatMessage> messages) {
+    public record Prompt(String model, String system, List<ChatMessage> messages, Integer maxTokens) {
+        public Prompt(String model, String system, List<ChatMessage> messages) {
+            this(model, system, messages, null);
+        }
     }
 
     public record ParseResult<T>(boolean ok, T value, String message) {
