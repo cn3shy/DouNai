@@ -1,6 +1,5 @@
-import { computed, reactive } from 'vue';
+import { reactive } from 'vue';
 import { ApiError, api } from './api';
-import { notifyNewRequest, updateTitleBadge } from './notify';
 import type {
   ProviderInfo,
   ProviderInput,
@@ -20,28 +19,13 @@ export const state = reactive({
   detail: null as ThreadDetail | null,
   settings: null as SettingsInfo | null,
   providers: [] as ProviderInfo[],
-  /** 自动转发失败的最近提示（侧边栏短暂展示） */
-  forwardError: '',
-  /** 每秒推进的时钟，用于倒计时 */
-  now: Date.now(),
 });
-
-setInterval(() => {
-  state.now = Date.now();
-}, 1000);
-
-export const pendingTotal = computed(() => state.threads.reduce((n, t) => n + t.pendingCount, 0));
-
-export function remainingSeconds(deadlineAt: number, now: number): number {
-  return Math.max(0, Math.ceil((deadlineAt - now) / 1000));
-}
 
 export async function bootstrap(): Promise<void> {
   try {
     await api.me();
     state.authed = true;
     await Promise.all([refreshThreads(), refreshSettings(), refreshProviders()]);
-    connectEvents();
   } catch {
     state.authed = false;
   } finally {
@@ -55,7 +39,6 @@ export async function login(password: string): Promise<void> {
     await api.login(password);
     state.authed = true;
     await Promise.all([refreshThreads(), refreshSettings(), refreshProviders()]);
-    connectEvents();
   } catch (err) {
     state.loginError =
       err instanceof ApiError && err.status === 429 ? '尝试次数过多，请 1 分钟后再试' : '密码错误';
@@ -68,7 +51,6 @@ export async function logout(): Promise<void> {
   } catch {
     /* ignore */
   }
-  disconnectEvents();
   state.authed = false;
   state.threads = [];
   state.detail = null;
@@ -76,8 +58,7 @@ export async function logout(): Promise<void> {
 }
 
 /**
- * 刷新竞态护栏：自动转发会让 job.created / job.replied 几乎连发，
- * 两次请求的响应可能乱序返回。只接受最后一次发出的请求结果。
+ * 刷新竞态护栏：连续操作时两次请求的响应可能乱序返回，只接受最后一次发出的请求结果。
  */
 let threadsSeq = 0;
 
@@ -87,7 +68,6 @@ export async function refreshThreads(): Promise<void> {
     const { threads } = await api.threads();
     if (seq !== threadsSeq) return;
     state.threads = threads;
-    updateTitleBadge(pendingTotal.value);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) handleSessionExpired();
   }
@@ -165,6 +145,8 @@ export async function fetchRequests(params: {
   status?: string;
   protocol?: string;
   q?: string;
+  from?: number;
+  to?: number;
 }): Promise<RequestPage> {
   return api.requests(params);
 }
@@ -182,24 +164,6 @@ export async function blacklistThread(id: string, blacklisted: boolean): Promise
   if (state.detail?.thread.id === id) state.detail.thread.blacklisted = blacklisted;
 }
 
-/** 回复当前会话最新的挂起请求。AI 正在流式回复时服务端会拒绝，错误交给界面展示。 */
-export async function reply(content: string): Promise<{ delivered: boolean; error?: string } | null> {
-  const job = state.detail?.pendingJobs.at(-1);
-  if (job === undefined) return null;
-  try {
-    const res = await api.reply(job.id, content);
-    await Promise.all([refreshDetail(), refreshThreads()]);
-    return { delivered: res.delivered };
-  } catch (err) {
-    return { delivered: false, error: apiErrorMessage(err, '回复失败') };
-  }
-}
-
-export async function ignoreJob(jobId: string): Promise<void> {
-  await api.ignore(jobId);
-  await Promise.all([refreshDetail(), refreshThreads()]);
-}
-
 /** 重新生成全局调用方 Key；旧 Key 立即失效，所有调用方都要改配置 */
 export async function regenerateKey(): Promise<string> {
   const { callerKey } = await api.regenerateCallerKey();
@@ -210,10 +174,9 @@ export async function regenerateKey(): Promise<string> {
 function applySettings(s: SettingsInfo): void {
   state.settings = {
     defaultTimeoutMs: s.defaultTimeoutMs,
-    modelName: s.modelName,
+    defaultProviderId: s.defaultProviderId,
+    pageRateLimit: s.pageRateLimit,
     callerKey: s.callerKey,
-    autoForwardEnabled: s.autoForwardEnabled,
-    autoForwardProviderId: s.autoForwardProviderId,
     sensitiveWords: s.sensitiveWords,
     sensitiveFilterEnabled: s.sensitiveFilterEnabled,
   };
@@ -228,18 +191,13 @@ function apiErrorMessage(err: unknown, fallback: string): string {
       wrong_current_password: '当前密码不正确',
       password_too_short: '新密码至少 6 位',
       invalid_timeout: '超时必须是正数（毫秒）',
-      invalid_model_name: '模型名不能为空',
-      invalid_auto_forward: '自动转发设置不合法',
+      invalid_default_provider: '默认厂商设置不合法',
+      invalid_page_rate_limit: '频率限制必须是 0–1000 的整数',
       provider_exists: '已存在同名厂商',
-      invalid_name: '厂商名称不能为空',
+      invalid_name: '别名不能为空',
       invalid_base_url: '接口地址不合法',
       invalid_model: '模型名不能为空',
       invalid_api_key: 'API Key 不能为空',
-      provider_in_use: '该厂商正被自动转发使用，请先关闭开关或切换厂商',
-      provider_not_found: '厂商不存在，请刷新后重试',
-      forward_in_progress: '这个请求正在转发中，请稍候',
-      job_ended: '请求已结束（已超时、被取代或已被回复）',
-      upstream_error: '上游调用失败',
       not_found: '对象不存在',
     };
     const code = body?.error ?? '';
@@ -250,7 +208,8 @@ function apiErrorMessage(err: unknown, fallback: string): string {
 
 export async function updateSettings(patch: {
   defaultTimeoutMs?: number;
-  modelName?: string;
+  defaultProviderId?: string;
+  pageRateLimit?: number;
   adminPassword?: string;
   currentPassword?: string;
   sensitiveWords?: string;
@@ -265,7 +224,7 @@ export async function updateSettings(patch: {
   }
 }
 
-// ---- 厂商配置与转发 ----
+// ---- 厂商配置 ----
 
 export async function saveProvider(
   input: ProviderInput,
@@ -274,7 +233,7 @@ export async function saveProvider(
   try {
     if (id === undefined) await api.createProvider(input);
     else await api.updateProvider(id, input);
-    await Promise.all([refreshProviders(), refreshSettings()]);
+    await refreshProviders();
     return { ok: true };
   } catch (err) {
     return { ok: false, error: apiErrorMessage(err, '保存失败') };
@@ -302,115 +261,7 @@ export async function testProvider(
   }
 }
 
-/** 用指定厂商直接回复某个挂起请求；失败时 Job 仍在 pending，可人工接管 */
-export async function forwardJob(
-  jobId: string,
-  providerId: string,
-): Promise<{ ok: boolean; providerName?: string; error?: string }> {
-  try {
-    const res = await api.forwardJob(jobId, providerId);
-    await Promise.all([refreshDetail(), refreshThreads()]);
-    return { ok: true, providerName: res.providerName };
-  } catch (err) {
-    // 失败原因（forwardError）也会落库，刷新后待回复条能显示
-    await Promise.all([refreshDetail(), refreshThreads()]);
-    return { ok: false, error: apiErrorMessage(err, '转发失败') };
-  }
-}
-
-/** 切换自动转发开关/厂商；服务端持久化，操作台关掉也继续生效 */
-export async function setAutoForward(
-  enabled: boolean,
-  providerId?: string,
-): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const res = await api.patchSettings({
-      autoForwardEnabled: enabled,
-      ...(providerId === undefined ? {} : { autoForwardProviderId: providerId }),
-    });
-    applySettings(res);
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, error: apiErrorMessage(err, '保存失败') };
-  }
-}
-
-// ---- SSE 事件 ----
-
-let eventSource: EventSource | null = null;
-
-function connectEvents(): void {
-  if (eventSource !== null) return;
-  const es = new EventSource('/admin/api/events');
-  eventSource = es;
-  es.onmessage = (ev: MessageEvent<string>) => {
-    let data: { type?: string; threadId?: string; message?: string };
-    try {
-      data = JSON.parse(ev.data) as { type?: string; threadId?: string; message?: string };
-    } catch {
-      return;
-    }
-    if (data.type === 'hello' || data.type === 'ping') return;
-    void handleEvent(data);
-  };
-  es.onerror = () => {
-    // 断线由 EventSource 自动重连；会话过期时重连会一直 401，交给下一次 API 调用兜底
-  };
-}
-
-function disconnectEvents(): void {
-  if (eventSource !== null) {
-    eventSource.close();
-    eventSource = null;
-  }
-}
-
-let forwardErrorTimer: ReturnType<typeof setTimeout> | null = null;
-
-function showForwardError(message: string): void {
-  state.forwardError = message;
-  if (forwardErrorTimer !== null) clearTimeout(forwardErrorTimer);
-  forwardErrorTimer = setTimeout(() => {
-    state.forwardError = '';
-  }, 8000);
-}
-
-async function handleEvent(data: { type?: string; threadId?: string; message?: string }): Promise<void> {
-  if (data.type === 'settings.updated') {
-    await refreshSettings();
-    return;
-  }
-  if (data.type === 'providers.updated') {
-    await refreshProviders();
-    return;
-  }
-
-  await refreshThreads();
-
-  if (data.type === 'job.created') {
-    // 自动转发的请求通常几百毫秒内就有结果，弹"待回复"通知只会打扰人
-    if (!(state.settings?.autoForwardEnabled ?? false)) {
-      const t = state.threads.find((x) => x.id === data.threadId);
-      notifyNewRequest(
-        'Dounai · 新的待回复请求',
-        t !== undefined
-          ? `${t.sourceClient || '未知来源'}（${t.sourceIp}）：${t.lastMessage.slice(0, 60)}`
-          : '有新的待回复请求',
-      );
-    }
-  }
-  if (data.type === 'job.forward_failed') {
-    const message = data.message ?? '请求已留在待回复列表，请人工处理';
-    notifyNewRequest('Dounai · 自动转发失败', message);
-    showForwardError(message);
-  }
-  if (state.selectedId !== null && data.threadId === state.selectedId) {
-    await refreshDetail();
-  }
-}
-
 function handleSessionExpired(): void {
-  disconnectEvents();
   state.authed = false;
   state.loginError = '会话已过期，请重新登录';
 }

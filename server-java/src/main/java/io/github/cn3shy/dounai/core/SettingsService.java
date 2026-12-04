@@ -5,17 +5,24 @@ import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-/** settings 表的访问层，键名与 Node 版一致。 */
+/** settings 表的访问层。 */
 @Service
 public class SettingsService {
     public static final String DEFAULT_TIMEOUT_MS = "default_timeout_ms";
-    public static final String MODEL_NAME = "model_name";
     public static final String ADMIN_PASSWORD_HASH = "admin_password_hash";
     public static final String CALLER_KEY = "caller_key";
-    public static final String AUTO_FORWARD_ENABLED = "auto_forward_enabled";
-    public static final String AUTO_FORWARD_PROVIDER_ID = "auto_forward_provider_id";
+    /**
+     * 默认厂商 id。键名沿用人工转发时代的 auto_forward_provider_id：v4 迁移原地改义，
+     * 存量部署升级后原来自动转发用的厂商自动成为默认厂商，无需重新配置。
+     */
+    public static final String DEFAULT_PROVIDER_ID = "auto_forward_provider_id";
+    /** 豆奶页每 IP 每分钟消息上限；0 = 不限。 */
+    public static final String PAGE_RATE_LIMIT = "page_rate_limit";
     public static final String SENSITIVE_WORDS = "sensitive_words";
     public static final String SENSITIVE_FILTER_ENABLED = "sensitive_filter_enabled";
+
+    /** 豆奶页每 IP 每分钟消息上限的默认值。 */
+    public static final int DEFAULT_PAGE_RATE_LIMIT = 10;
 
     private final JdbcTemplate jdbc;
 
@@ -35,18 +42,18 @@ public class SettingsService {
     }
 
     /** 首次启动播种默认值；已有值不覆盖。 */
-    public void initSettings(long defaultTimeoutMs, String modelName) {
+    public void initSettings(long defaultTimeoutMs) {
         jdbc.update("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
                 DEFAULT_TIMEOUT_MS, String.valueOf(defaultTimeoutMs));
         jdbc.update("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
-                MODEL_NAME, modelName);
+                PAGE_RATE_LIMIT, String.valueOf(DEFAULT_PAGE_RATE_LIMIT));
     }
 
     public long getDefaultTimeoutMs() {
-        return getDefaultTimeoutMs(180_000L);
+        return defaultTimeoutMs(180_000L);
     }
 
-    public long getDefaultTimeoutMs(long fallback) {
+    public long defaultTimeoutMs(long fallback) {
         String raw = getSetting(DEFAULT_TIMEOUT_MS);
         if (raw == null) return fallback;
         try {
@@ -57,30 +64,30 @@ public class SettingsService {
         }
     }
 
-    public String getModelName() {
-        return getModelName("dounai");
+    /** 默认厂商 id；空串 = 未配置。 */
+    public String getDefaultProviderId() {
+        String value = getSetting(DEFAULT_PROVIDER_ID);
+        return value == null ? "" : value.trim();
     }
 
-    public String getModelName(String fallback) {
-        String value = getSetting(MODEL_NAME);
-        return value == null ? fallback : value;
+    public void setDefaultProviderId(String providerId) {
+        setSetting(DEFAULT_PROVIDER_ID, providerId == null ? "" : providerId.trim());
     }
 
-    public boolean isAutoForwardEnabled() {
-        return "1".equals(getSetting(AUTO_FORWARD_ENABLED));
+    /** 豆奶页每 IP 每分钟消息上限；非法或负数回落默认值，0 = 不限。 */
+    public int getPageRateLimit() {
+        String raw = getSetting(PAGE_RATE_LIMIT);
+        if (raw == null) return DEFAULT_PAGE_RATE_LIMIT;
+        try {
+            int value = Integer.parseInt(raw.trim());
+            return value >= 0 ? value : DEFAULT_PAGE_RATE_LIMIT;
+        } catch (NumberFormatException e) {
+            return DEFAULT_PAGE_RATE_LIMIT;
+        }
     }
 
-    public String getAutoForwardProviderId() {
-        String value = getSetting(AUTO_FORWARD_PROVIDER_ID);
-        return value == null ? "" : value;
-    }
-
-    public void setAutoForwardEnabled(boolean enabled) {
-        setSetting(AUTO_FORWARD_ENABLED, enabled ? "1" : "0");
-    }
-
-    public void setAutoForwardProviderId(String providerId) {
-        setSetting(AUTO_FORWARD_PROVIDER_ID, providerId);
+    public void setPageRateLimit(int limit) {
+        setSetting(PAGE_RATE_LIMIT, String.valueOf(limit));
     }
 
     public String getCallerKey() {

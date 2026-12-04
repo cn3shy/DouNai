@@ -85,7 +85,7 @@ class TlsIntegrationTest {
 
     @Test
     void plainPortServesLoopbackWithoutRedirect() throws Exception {
-        // 豆奶页 /api/chat → 网关的自调用走的就是这条路
+        // 健康检查 / ACME / 进程内自调用走的就是这条路
         HttpResponse<String> config = client().send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + plainPort + "/api/config")).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
@@ -94,7 +94,7 @@ class TlsIntegrationTest {
                 HttpResponse.BodyHandlers.ofString());
 
         assertThat(config.statusCode()).isEqualTo(200);
-        assertThat(config.body()).contains("\"model\"");
+        assertThat(config.body()).contains("\"models\"");
         assertThat(health.statusCode()).isEqualTo(200);
         assertThat(config.headers().firstValue("Location")).isEmpty();
     }

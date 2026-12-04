@@ -10,22 +10,27 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 
-/** 第三方 AI 厂商配置（OpenAI 兼容 /chat/completions）。 */
+/**
+ * 第三方 AI 厂商配置（OpenAI 兼容 /chat/completions）。
+ * {@code name} 即对外公开的模型别名：访客与外部客户端只看得到它，真实模型名、
+ * 上游地址与 Key 都不下发。
+ */
 @Service
 public class ProviderStore {
     public record Provider(String id, String name, String baseUrl, String apiKey, String model,
-                           long createdAt, long updatedAt) {
+                           boolean pageVisible, long createdAt, long updatedAt) {
     }
 
-    public record PublicProvider(String id, String name, String baseUrl, String model,
+    public record PublicProvider(String id, String name, String baseUrl, String model, boolean pageVisible,
                                  boolean hasApiKey, String apiKeyMasked, long createdAt, long updatedAt) {
     }
 
-    public record ProviderInput(String name, String baseUrl, String apiKey, String model) {
+    /** pageVisible 缺省为 true：新添加的厂商默认对豆奶页开放。 */
+    public record ProviderInput(String name, String baseUrl, String apiKey, String model, Boolean pageVisible) {
     }
 
     /** null = 字段缺省（保持不变）；apiKey 的空串 = 沿用旧 Key。 */
-    public record ProviderPatch(String name, String baseUrl, String apiKey, String model) {
+    public record ProviderPatch(String name, String baseUrl, String apiKey, String model, Boolean pageVisible) {
     }
 
     public static class ProviderValidationException extends RuntimeException {
@@ -48,7 +53,7 @@ public class ProviderStore {
 
     private static final RowMapper<Provider> MAPPER = (rs, i) -> new Provider(
             rs.getString("id"), rs.getString("name"), rs.getString("base_url"), rs.getString("api_key"),
-            rs.getString("model"), rs.getLong("created_at"), rs.getLong("updated_at"));
+            rs.getString("model"), rs.getInt("page_visible") != 0, rs.getLong("created_at"), rs.getLong("updated_at"));
 
     private final JdbcTemplate jdbc;
 
@@ -58,6 +63,11 @@ public class ProviderStore {
 
     public List<Provider> listProviders() {
         return jdbc.query("SELECT * FROM providers ORDER BY created_at ASC, seq ASC", MAPPER);
+    }
+
+    /** 对豆奶页开放的厂商，按创建顺序；即访客在模型选择器里看到的列表。 */
+    public List<Provider> listPageVisible() {
+        return jdbc.query("SELECT * FROM providers WHERE page_visible = 1 ORDER BY created_at ASC, seq ASC", MAPPER);
     }
 
     public Provider getProvider(String id) {
@@ -70,13 +80,14 @@ public class ProviderStore {
         String baseUrl = normalizeBaseUrl(input.baseUrl());
         String apiKey = normalizeApiKey(input.apiKey());
         String model = normalizeModel(input.model());
+        boolean pageVisible = input.pageVisible() == null || input.pageVisible();
         assertNameFree(name, null);
         long now = System.currentTimeMillis();
         String id = UUID.randomUUID().toString();
         jdbc.update("""
-                INSERT INTO providers (id, name, base_url, api_key, model, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, id, name, baseUrl, apiKey, model, now, now);
+                INSERT INTO providers (id, name, base_url, api_key, model, page_visible, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, id, name, baseUrl, apiKey, model, pageVisible ? 1 : 0, now, now);
         return getProvider(id);
     }
 
@@ -88,9 +99,11 @@ public class ProviderStore {
         String model = patch.model() == null ? current.model() : normalizeModel(patch.model());
         String apiKey = patch.apiKey() == null || patch.apiKey().isEmpty()
                 ? current.apiKey() : normalizeApiKey(patch.apiKey());
+        boolean pageVisible = patch.pageVisible() == null ? current.pageVisible() : patch.pageVisible();
         assertNameFree(name, id);
-        jdbc.update("UPDATE providers SET name = ?, base_url = ?, api_key = ?, model = ?, updated_at = ? WHERE id = ?",
-                name, baseUrl, apiKey, model, System.currentTimeMillis(), id);
+        jdbc.update("UPDATE providers SET name = ?, base_url = ?, api_key = ?, model = ?, page_visible = ?,"
+                        + " updated_at = ? WHERE id = ?",
+                name, baseUrl, apiKey, model, pageVisible ? 1 : 0, System.currentTimeMillis(), id);
         return getProvider(id);
     }
 
@@ -106,6 +119,7 @@ public class ProviderStore {
 
     public static PublicProvider toPublic(Provider provider) {
         return new PublicProvider(provider.id(), provider.name(), provider.baseUrl(), provider.model(),
+                provider.pageVisible(),
                 provider.apiKey() != null && !provider.apiKey().isEmpty(),
                 maskApiKey(provider.apiKey()), provider.createdAt(), provider.updatedAt());
     }
@@ -120,9 +134,9 @@ public class ProviderStore {
 
     private static String normalizeName(String raw) {
         String name = raw == null ? "" : raw.replaceAll("(?U)\\s+", " ").trim();
-        if (name.isEmpty()) throw new ProviderValidationException("invalid_name", "厂商名称不能为空");
+        if (name.isEmpty()) throw new ProviderValidationException("invalid_name", "别名不能为空");
         if (name.codePointCount(0, name.length()) > NAME_MAX) {
-            throw new ProviderValidationException("invalid_name", "厂商名称不能超过 " + NAME_MAX + " 个字符");
+            throw new ProviderValidationException("invalid_name", "别名不能超过 " + NAME_MAX + " 个字符");
         }
         return name;
     }

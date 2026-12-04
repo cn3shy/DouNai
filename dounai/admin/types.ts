@@ -19,9 +19,6 @@ export interface ThreadSummary extends ThreadSource {
   lastMessage: string;
   /** 已拉黑：网关入口直接拒绝该会话的新请求 */
   blacklisted: boolean;
-  pendingCount: number;
-  pendingJobId: string | null;
-  pendingDeadlineAt: number | null;
 }
 
 export interface Message {
@@ -32,28 +29,19 @@ export interface Message {
   jobId: string | null;
   createdAt: number;
   delivered: boolean;
-  /** AI 回复的厂商名快照；人工回复为空串。只有 assistant 消息会带这个值。 */
+  /** AI 回复的厂商名（别名）快照。只有 assistant 消息会带这个值。 */
   via: string;
   /** 用户消息附带的图片（data URI，来自请求快照；仅 OpenAI 协议请求会有）。 */
   images: string[];
 }
 
-export interface PendingJob {
-  id: string;
-  protocol: string;
-  mode: string;
-  deadlineAt: number;
-  /** 自动/手动转发失败原因；null = 没有失败记录 */
-  forwardError: string | null;
-  forwardErrorAt: number | null;
-}
-
-/** 管理端可见的厂商配置（不含完整 Key） */
+/** 管理端可见的厂商配置（不含完整 Key）。name 即对外公开别名。 */
 export interface ProviderInfo {
   id: string;
   name: string;
   baseUrl: string;
   model: string;
+  pageVisible: boolean;
   hasApiKey: boolean;
   apiKeyMasked: string;
   createdAt: number;
@@ -65,6 +53,7 @@ export interface ProviderInput {
   baseUrl: string;
   apiKey: string;
   model: string;
+  pageVisible?: boolean;
 }
 
 export interface ThreadDetail {
@@ -78,18 +67,16 @@ export interface ThreadDetail {
     blacklisted: boolean;
   };
   messages: Message[];
-  pendingJobs: PendingJob[];
 }
 
 export interface SettingsInfo {
   defaultTimeoutMs: number;
-  modelName: string;
+  /** 默认厂商 id（别名路由的回落目标）；空串 = 未设置 */
+  defaultProviderId: string;
+  /** 豆奶页每 IP 每分钟消息上限；0 = 不限 */
+  pageRateLimit: number;
   /** 全局唯一的调用方 Key，所有调用方共用 */
   callerKey: string;
-  /** 自动转发开关（服务端持久化，不依赖操作台在线） */
-  autoForwardEnabled: boolean;
-  /** 自动转发选定的厂商 id；空串 = 未选择 */
-  autoForwardProviderId: string;
   /** 敏感词原文（每行一个）；空串 = 使用后端内置词库 */
   sensitiveWords: string;
   /** 敏感词过滤开关；仅作用于豆奶公开入口 */

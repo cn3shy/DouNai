@@ -169,6 +169,46 @@ public class ThreadStore {
         return rows.get(0);
     }
 
+    /**
+     * 请求记录：直连时代替代 JobQueue 的落库职责，复用 jobs 表（请求监控/用量统计仍从它查）。
+     *
+     * @param mode "stream" 或 "non_stream"
+     * @return 请求记录 id（后续 completeRequest 用它收尾）
+     */
+    public String recordRequest(String threadId, String protocol, String mode, String requestJson) {
+        String id = UUID.randomUUID().toString();
+        long now = System.currentTimeMillis();
+        jdbc.update("""
+                INSERT INTO jobs (id, thread_id, protocol, mode, status, request_json,
+                                  deadline_at, created_at)
+                VALUES (?, ?, ?, ?, 'pending', ?, 0, ?)
+                """, id, threadId, protocol, mode, requestJson, now);
+        return id;
+    }
+
+    /** 请求收尾：写状态、回复内容与上游 usage。 */
+    public void completeRequest(String jobId, String status, String replyContent,
+                                String providerId, String via, String billingModel,
+                                ProviderClient.TokenUsage usage, Long repliedAt) {
+        long now = repliedAt == null ? System.currentTimeMillis() : repliedAt;
+        if (usage != null && usage.known()) {
+            jdbc.update("""
+                    UPDATE jobs SET status = ?, reply_content = ?, replied_at = ?, via = ?,
+                                    provider_id = ?, model = ?, input_tokens = ?, output_tokens = ?,
+                                    cache_read_tokens = ?, token_source = 'upstream'
+                    WHERE id = ?
+                    """, status, replyContent, now, via, providerId, billingModel,
+                    Math.max(0, usage.inputTokens()), Math.max(0, usage.outputTokens()),
+                    Math.max(0, usage.cacheReadTokens()), jobId);
+        } else {
+            jdbc.update("""
+                    UPDATE jobs SET status = ?, reply_content = ?, replied_at = ?, via = ?,
+                                    provider_id = ?
+                    WHERE id = ?
+                    """, status, replyContent, now, via, providerId, jobId);
+        }
+    }
+
     public void linkLatestUserMessageToJob(String threadId, String jobId) {
         jdbc.update("""
                 UPDATE messages SET job_id = ?

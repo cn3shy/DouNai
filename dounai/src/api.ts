@@ -6,19 +6,20 @@ export interface StreamHandlers {
 
 export type StreamResult = 'ok' | 'blocked';
 
-/** 服务端在 SSE 流里明确给出的失败原因（超时、自动转发失败等），区别于网络层错误。 */
+/** 服务端在 SSE 流里明确给出的失败原因（上游失败等），区别于网络层错误。 */
 export class StreamError extends Error {}
 
-/** 同源 /api/chat，服务端已固定上游与 Key；这里只负责解析 SSE。 */
+/** 同源 /api/chat；服务端负责选厂商与注入 Key，这里带上访客选的模型别名。 */
 export async function streamChat(
   messages: PayloadMessage[],
+  model: string,
   handlers: StreamHandlers,
   signal: AbortSignal,
 ): Promise<StreamResult> {
   const response = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify(model === '' ? { messages } : { messages, model }),
     signal,
   });
 
@@ -93,13 +94,32 @@ export async function streamChat(
   return 'ok';
 }
 
-export async function fetchModel(): Promise<string> {
+export interface ModelOption {
+  alias: string;
+  label: string;
+}
+
+/** 豆奶页可选模型列表；空数组 = 后端没配厂商，隐藏选择器。 */
+export async function fetchModels(): Promise<ModelOption[]> {
   try {
     const response = await fetch('/api/config');
-    if (!response.ok) return '';
-    const body = (await response.json()) as { model?: unknown };
-    return typeof body.model === 'string' ? body.model : '';
+    if (!response.ok) return [];
+    const body = (await response.json()) as { models?: unknown };
+    if (!Array.isArray(body.models)) return [];
+    const models: ModelOption[] = [];
+    for (const item of body.models) {
+      if (item && typeof item === 'object') {
+        const record = item as { alias?: unknown; label?: unknown };
+        if (typeof record.alias === 'string' && record.alias !== '') {
+          models.push({
+            alias: record.alias,
+            label: typeof record.label === 'string' && record.label !== '' ? record.label : record.alias,
+          });
+        }
+      }
+    }
+    return models;
   } catch {
-    return '';
+    return [];
   }
 }

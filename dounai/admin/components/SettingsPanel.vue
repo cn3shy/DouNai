@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { api } from '../api';
-import { desktopEnabled, requestDesktopPermission, setDesktop, setSound, soundEnabled } from '../notify';
 import { regenerateKey, state, updateSettings } from '../store';
 import type { ModelPrice } from '../types';
 import ModelPriceTable from './ModelPriceTable.vue';
 import ProviderSettings from './ProviderSettings.vue';
-const timeoutSec = ref(state.settings === null ? '180' : String(state.settings.defaultTimeoutMs / 1000));
-const modelName = ref(state.settings?.modelName ?? 'dounai');
+
 const currentPassword = ref('');
 const newPassword = ref('');
 const basicMsg = ref('');
@@ -21,17 +19,10 @@ const configMsg = ref('');
 const configCopied = ref(false);
 const busy = ref(false);
 
-const notifyDesktop = ref(desktopEnabled());
-const notifySound = ref(soundEnabled());
+const defaultProviderId = ref(state.settings?.defaultProviderId ?? '');
+const rateLimit = ref(String(state.settings?.pageRateLimit ?? 10));
 
-async function toggleDesktop(): Promise<void> {
-  if (notifyDesktop.value) await requestDesktopPermission();
-  setDesktop(notifyDesktop.value);
-}
-
-function toggleSoundPref(): void {
-  setSound(notifySound.value);
-}
+const providerOptions = computed(() => state.providers);
 
 async function copyKey(): Promise<void> {
   const key = state.settings?.callerKey ?? '';
@@ -50,11 +41,12 @@ async function copyKey(): Promise<void> {
 
 /**
  * 复制给调用方的接入配置：Base URL / API Key / 模型名三行。
- * 域名取自当前页面地址——管理员是在自己部署的域名下打开操作台的，这个值就是对的。
+ * 模型名取默认厂商的公开别名（没设则留空由调用方自填）。
  */
 function configText(): string {
   const key = state.settings?.callerKey ?? '';
-  const model = state.settings?.modelName ?? 'dounai';
+  const provider = state.providers.find((p) => p.id === state.settings?.defaultProviderId);
+  const model = provider?.name ?? 'dounai';
   return `Base URL: ${window.location.origin}/v1\nAPI Key: ${key}\nModel: ${model}`;
 }
 
@@ -86,8 +78,10 @@ async function resetKey(): Promise<void> {
 async function saveBasic(): Promise<void> {
   busy.value = true;
   basicMsg.value = '';
-  const timeoutMs = Math.round(Number(timeoutSec.value) * 1000);
-  const res = await updateSettings({ defaultTimeoutMs: timeoutMs, modelName: modelName.value.trim() });
+  const res = await updateSettings({
+    defaultProviderId: defaultProviderId.value,
+    pageRateLimit: Math.round(Number(rateLimit.value)),
+  });
   basicMsg.value = res.ok ? '已保存 ✓' : (res.error ?? '保存失败');
   busy.value = false;
 }
@@ -137,7 +131,7 @@ onMounted(() => void refreshPrices());
     <header class="page-head">
       <div class="page-title">
         <h2>设置</h2>
-        <span class="muted">Key · 厂商 · 单价 · 提醒 · 服务默认值</span>
+        <span class="muted">Key · 厂商 · 单价 · 服务默认值</span>
       </div>
     </header>
 
@@ -162,18 +156,34 @@ onMounted(() => void refreshPrices());
         <p v-if="configMsg" class="note">{{ configMsg }}</p>
         <p v-if="keyMsg" class="note">{{ keyMsg }}</p>
 
-        <h3>AI 厂商转发</h3>
+        <h3>AI 厂商</h3>
         <ProviderSettings />
 
         <h3>模型单价</h3>
         <ModelPriceTable />
 
-        <h3>提醒</h3>
-        <label class="check-row"
-          ><input v-model="notifyDesktop" type="checkbox" @change="toggleDesktop" /> 桌面通知（需要 HTTPS
-          与浏览器授权）</label
-        >
-        <label class="check-row"><input v-model="notifySound" type="checkbox" @change="toggleSoundPref" /> 新请求提示音</label>
+        <h3>服务默认值</h3>
+        <div class="key-form">
+          <label>
+            默认厂商
+            <select v-model="defaultProviderId">
+              <option value="">（未设置）</option>
+              <option v-for="p in providerOptions" :key="p.id" :value="p.id">
+                {{ p.name }}（{{ p.model }}）
+              </option>
+            </select>
+          </label>
+          <label>
+            豆奶页频率限制（次/分钟/IP，0 = 不限）
+            <input v-model="rateLimit" inputmode="numeric" />
+          </label>
+          <button class="primary-btn" :disabled="busy" @click="saveBasic">保存</button>
+        </div>
+        <p v-if="basicMsg" class="note">{{ basicMsg }}</p>
+        <p class="note muted">
+          请求里的模型别名匹配不到厂商、或豆奶页选的模型已失效时，静默回落到默认厂商。
+          没有配置任何厂商时，豆奶页与 /v1 都会返回明确错误。
+        </p>
 
         <h3>敏感词屏蔽</h3>
         <label class="check-row">
@@ -192,15 +202,6 @@ onMounted(() => void refreshPrices());
           只作用于豆奶 <code>/api/chat</code>；通过 dounai Key 接入的 OpenAI / Anthropic 协议不受影响。
           命中后不请求上游、不创建会话、不消耗 token。
         </p>
-
-        <h3>服务默认值</h3>
-        <div class="key-form">
-          <label>默认挂起超时(秒) <input v-model="timeoutSec" inputmode="numeric" /></label>
-          <label>模型名 <input v-model="modelName" /></label>
-          <button class="primary-btn" :disabled="busy" @click="saveBasic">保存</button>
-        </div>
-        <p v-if="basicMsg" class="note">{{ basicMsg }}</p>
-        <p class="note muted">模型名用于 GET /v1/models 展示；调用方请求里的 model 一律原样回显。</p>
 
         <h3>修改管理员密码</h3>
         <div class="key-form">

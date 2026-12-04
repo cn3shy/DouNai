@@ -24,6 +24,7 @@ class MigrationsTest {
                     "model_prices");
             assertThat(columnNames(db.jdbc(), "threads")).contains(
                     "seq", "source_ip", "source_ua", "source_client", "source_fingerprint", "blacklisted");
+            assertThat(columnNames(db.jdbc(), "providers")).contains("page_visible");
             assertThat(columnTypes(db.jdbc(), "threads")).containsEntry("created_at", "bigint");
             assertThat(columnTypes(db.jdbc(), "messages")).containsEntry("created_at", "bigint");
             assertThat(columnTypes(db.jdbc(), "jobs")).containsEntry("deadline_at", "bigint");

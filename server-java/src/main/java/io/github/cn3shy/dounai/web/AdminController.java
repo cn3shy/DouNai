@@ -1,23 +1,14 @@
 package io.github.cn3shy.dounai.web;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
 
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -31,14 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.github.cn3shy.dounai.core.Forwarder;
-import io.github.cn3shy.dounai.core.HubEvent;
 import io.github.cn3shy.dounai.core.HttpUtil;
-import io.github.cn3shy.dounai.core.JobQueue;
 import io.github.cn3shy.dounai.core.Json;
 import io.github.cn3shy.dounai.core.ModelPriceStore;
-import io.github.cn3shy.dounai.core.OperatorHub;
-import io.github.cn3shy.dounai.core.PendingJob;
 import io.github.cn3shy.dounai.core.ProviderClient;
 import io.github.cn3shy.dounai.core.ProviderStore;
 import io.github.cn3shy.dounai.core.ProviderStore.Provider;
@@ -46,30 +32,14 @@ import io.github.cn3shy.dounai.core.ProviderStore.ProviderPatch;
 import io.github.cn3shy.dounai.core.ProviderStore.ProviderValidationException;
 import io.github.cn3shy.dounai.core.SettingsService;
 import io.github.cn3shy.dounai.core.ThreadStore;
-import io.github.cn3shy.dounai.protocol.AnthropicProtocol;
 import io.github.cn3shy.dounai.protocol.OpenAiProtocol;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes;
-import io.github.cn3shy.dounai.protocol.ProtocolTypes.ChatMessage;
-import io.github.cn3shy.dounai.protocol.ProtocolTypes.Prompt;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+/** 操作台 API：会话管理、请求监控、厂商配置、设置、模型单价、用量统计。 */
 @RestController
 public class AdminController {
-    private record ThreadListRow(String id, String title, String protocol, String model,
-                                 long createdAt, long updatedAt, String sourceIp, String sourceUa,
-                                 String sourceClient, String sourceFingerprint, String lastContent,
-                                 boolean blacklisted, int pendingCount, String pendingJobId,
-                                 Long pendingDeadline) {
-    }
-
-    private record JobBrief(String id, String status, String via, String protocol, String requestJson) {
-    }
-
-    private record PendingRow(String id, String protocol, String mode, long deadlineAt,
-                              String forwardError, Long forwardErrorAt) {
-    }
-
     private record RequestRow(String id, String threadId, String threadTitle, String protocol, String mode,
                               String status, String model, long createdAt, Long repliedAt, String via,
                               String providerName, String sourceIp, String sourceUa, String sourceClient,
@@ -79,25 +49,19 @@ public class AdminController {
     private final JdbcTemplate jdbc;
     private final SettingsService settings;
     private final ThreadStore threads;
-    private final JobQueue queue;
-    private final OperatorHub hub;
     private final ProviderStore providers;
     private final ProviderClient providerClient;
-    private final Forwarder forwarder;
     private final SessionStore sessions;
     private final ModelPriceStore modelPrices;
 
-    public AdminController(JdbcTemplate jdbc, SettingsService settings, ThreadStore threads, JobQueue queue,
-                           OperatorHub hub, ProviderStore providers, ProviderClient providerClient,
-                           Forwarder forwarder, SessionStore sessions, ModelPriceStore modelPrices) {
+    public AdminController(JdbcTemplate jdbc, SettingsService settings, ThreadStore threads,
+                           ProviderStore providers, ProviderClient providerClient,
+                           SessionStore sessions, ModelPriceStore modelPrices) {
         this.jdbc = jdbc;
         this.settings = settings;
         this.threads = threads;
-        this.queue = queue;
-        this.hub = hub;
         this.providers = providers;
         this.providerClient = providerClient;
-        this.forwarder = forwarder;
         this.sessions = sessions;
         this.modelPrices = modelPrices;
     }
@@ -118,27 +82,27 @@ public class AdminController {
         }
         sessions.resetFailures(ip);
         String token = sessions.create();
-        ResponseCookie cookie = ResponseCookie.from(SessionStore.SESSION_COOKIE, token)
+        var cookie = org.springframework.http.ResponseCookie.from(SessionStore.SESSION_COOKIE, token)
                 .path("/")
                 .httpOnly(true)
                 .sameSite("Lax")
-                .maxAge(Duration.ofDays(7))
+                .maxAge(java.time.Duration.ofDays(7))
                 .secure(HttpUtil.isHttps(request))
                 .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        response.addHeader(org.springframework.http.HttpHeaders.SET_COOKIE, cookie.toString());
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
     @PostMapping("/admin/api/logout")
     public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse response) {
         sessions.destroy(AdminAuthInterceptor.sessionToken(request));
-        ResponseCookie cookie = ResponseCookie.from(SessionStore.SESSION_COOKIE, "")
+        var cookie = org.springframework.http.ResponseCookie.from(SessionStore.SESSION_COOKIE, "")
                 .path("/")
                 .httpOnly(true)
                 .sameSite("Lax")
                 .maxAge(0)
                 .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
+        response.addHeader(org.springframework.http.HttpHeaders.SET_COOKIE, cookie.toString());
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
@@ -147,75 +111,31 @@ public class AdminController {
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
-    // ---- 实时事件（SSE） ----
-
-    @GetMapping("/admin/api/events")
-    public void events(HttpServletResponse response) throws IOException {
-        response.setStatus(200);
-        response.setCharacterEncoding("UTF-8");
-        response.setContentType("text/event-stream; charset=utf-8");
-        response.setHeader("Cache-Control", "no-cache, no-transform");
-        response.setHeader("Connection", "keep-alive");
-        response.setHeader("X-Accel-Buffering", "no");
-
-        OutputStream output = response.getOutputStream();
-        output.write("data: {\"type\":\"hello\"}\n\n".getBytes(StandardCharsets.UTF_8));
-        output.flush();
-
-        CountDownLatch closed = new CountDownLatch(1);
-        Object lock = new Object();
-        OperatorHub.HubClient client = frame -> {
-            synchronized (lock) {
-                try {
-                    output.write(frame.getBytes(StandardCharsets.UTF_8));
-                    output.flush();
-                } catch (IOException e) {
-                    closed.countDown();
-                    throw e;
-                }
-            }
-        };
-        hub.addClient(client);
-        try {
-            closed.await();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            hub.removeClient(client);
-            try {
-                output.close();
-            } catch (IOException ignored) {
-                // 连接已断开
-            }
-        }
-    }
-
     // ---- 会话列表 / 详情 ----
 
     @GetMapping("/admin/api/threads")
     public ResponseEntity<?> listThreads() {
-        List<ThreadListRow> rows = jdbc.query("""
-                SELECT * FROM (
-                    SELECT t.id, t.title, t.protocol, t.model, t.created_at, t.updated_at,
-                           t.source_ip, t.source_ua, t.source_client, t.source_fingerprint,
-                           (SELECT content FROM messages m WHERE m.thread_id = t.id ORDER BY m.created_at DESC, m.seq DESC LIMIT 1) AS last_content,
-                           t.blacklisted,
-                           (SELECT COUNT(*) FROM jobs j WHERE j.thread_id = t.id AND j.status = 'pending') AS pending_count,
-                           (SELECT j.id FROM jobs j WHERE j.thread_id = t.id AND j.status = 'pending' ORDER BY j.created_at DESC LIMIT 1) AS pending_job_id,
-                           (SELECT j.deadline_at FROM jobs j WHERE j.thread_id = t.id AND j.status = 'pending' ORDER BY j.created_at DESC LIMIT 1) AS pending_deadline
-                    FROM threads t
-                ) s
-                ORDER BY (s.pending_count > 0) DESC, s.pending_deadline ASC, s.updated_at DESC
+        record Row(String id, String title, String protocol, String model,
+                   long createdAt, long updatedAt, String sourceIp, String sourceUa,
+                   String sourceClient, String lastContent, boolean blacklisted) {
+        }
+        List<Row> rows = jdbc.query("""
+                SELECT t.id, t.title, t.protocol, t.model, t.created_at, t.updated_at,
+                       t.source_ip, t.source_ua, t.source_client,
+                       (SELECT content FROM messages m WHERE m.thread_id = t.id
+                        ORDER BY m.created_at DESC, m.seq DESC LIMIT 1) AS last_content,
+                       t.blacklisted
+                FROM threads t
+                ORDER BY t.updated_at DESC
                 LIMIT 200
-                """, (rs, i) -> new ThreadListRow(
+                """, (rs, i) -> new Row(
                 rs.getString("id"), rs.getString("title"), rs.getString("protocol"), rs.getString("model"),
                 rs.getLong("created_at"), rs.getLong("updated_at"), rs.getString("source_ip"),
-                rs.getString("source_ua"), rs.getString("source_client"), rs.getString("source_fingerprint"),
-                rs.getString("last_content"), rs.getInt("blacklisted") != 0, rs.getInt("pending_count"),
-                rs.getString("pending_job_id"), (Long) rs.getObject("pending_deadline")));
+                rs.getString("source_ua"), rs.getString("source_client"),
+                rs.getString("last_content"), rs.getInt("blacklisted") != 0));
 
         List<Map<String, Object>> list = new ArrayList<>();
-        for (ThreadListRow row : rows) {
+        for (Row row : rows) {
             Map<String, Object> item = Json.obj();
             item.put("id", row.id());
             item.put("title", row.title());
@@ -228,9 +148,6 @@ public class AdminController {
             item.put("updatedAt", row.updatedAt());
             item.put("lastMessage", row.lastContent() == null ? "" : row.lastContent());
             item.put("blacklisted", row.blacklisted());
-            item.put("pendingCount", row.pendingCount());
-            item.put("pendingJobId", row.pendingJobId());
-            item.put("pendingDeadlineAt", row.pendingDeadline());
             list.add(item);
         }
         return ResponseEntity.ok(Map.of("threads", list));
@@ -241,25 +158,18 @@ public class AdminController {
         ThreadStore.ThreadRecord thread = threads.getThread(id);
         if (thread == null) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
 
-        Map<String, JobBrief> jobById = new HashMap<>();
-        for (JobBrief job : jdbc.query("SELECT id, status, via, protocol, request_json FROM jobs WHERE thread_id = ?",
-                (rs, i) -> new JobBrief(rs.getString("id"), rs.getString("status"), rs.getString("via"),
-                        rs.getString("protocol"), rs.getString("request_json")), id)) {
-            jobById.put(job.id(), job);
-        }
-
         // 图片预览：用户消息关联的 job.request_json 里最后一条 user 消息的 data URI 图片
-        Map<String, List<String>> imagesByJob = new HashMap<>();
-        for (JobBrief job : jobById.values()) {
-            List<String> images = ProtocolTypes.OPENAI.equals(job.protocol())
-                    ? OpenAiProtocol.lastUserImages(Json.tryParse(job.requestJson()))
-                    : List.of();
+        Map<String, List<String>> imagesByJob = new java.util.HashMap<>();
+        record Brief(String id, String requestJson) {
+        }
+        for (Brief job : jdbc.query("SELECT id, request_json FROM jobs WHERE thread_id = ?",
+                (rs, i) -> new Brief(rs.getString("id"), rs.getString("request_json")), id)) {
+            List<String> images = OpenAiProtocol.lastUserImages(Json.tryParse(job.requestJson()));
             if (!images.isEmpty()) imagesByJob.put(job.id(), images);
         }
 
         List<Map<String, Object>> messages = new ArrayList<>();
         for (ThreadStore.MessageRecord message : threads.listMessages(id)) {
-            JobBrief job = message.jobId() == null ? null : jobById.get(message.jobId());
             Map<String, Object> item = Json.obj();
             item.put("id", message.id());
             item.put("role", message.role());
@@ -267,31 +177,11 @@ public class AdminController {
             item.put("source", message.source());
             item.put("jobId", message.jobId());
             item.put("createdAt", message.createdAt());
-            item.put("delivered", message.jobId() == null || (job != null && "replied".equals(job.status())));
-            item.put("via", "assistant".equals(message.role()) && job != null && job.via() != null
-                    ? job.via() : "");
+            item.put("delivered", true);
+            item.put("via", "");
             item.put("images", "user".equals(message.role()) && message.jobId() != null
                     ? imagesByJob.getOrDefault(message.jobId(), List.of()) : List.of());
             messages.add(item);
-        }
-
-        List<PendingRow> pendingRows = jdbc.query("""
-                SELECT id, protocol, mode, deadline_at, forward_error, forward_error_at
-                FROM jobs WHERE thread_id = ? AND status = 'pending' ORDER BY created_at ASC
-                """, (rs, i) -> new PendingRow(rs.getString("id"), rs.getString("protocol"),
-                rs.getString("mode"), rs.getLong("deadline_at"), rs.getString("forward_error"),
-                (Long) rs.getObject("forward_error_at")), id);
-
-        List<Map<String, Object>> pendingJobs = new ArrayList<>();
-        for (PendingRow row : pendingRows) {
-            Map<String, Object> item = Json.obj();
-            item.put("id", row.id());
-            item.put("protocol", row.protocol());
-            item.put("mode", row.mode());
-            item.put("deadlineAt", row.deadlineAt());
-            item.put("forwardError", row.forwardError());
-            item.put("forwardErrorAt", row.forwardErrorAt());
-            pendingJobs.add(item);
         }
 
         Map<String, Object> threadMap = Json.obj();
@@ -309,17 +199,15 @@ public class AdminController {
         Map<String, Object> body = Json.obj();
         body.put("thread", threadMap);
         body.put("messages", messages);
-        body.put("pendingJobs", pendingJobs);
+        body.put("pendingJobs", List.of());
         return ResponseEntity.ok(body);
     }
 
     @DeleteMapping("/admin/api/threads/{id}")
     public ResponseEntity<?> deleteThread(@PathVariable String id) {
         if (threads.getThread(id) == null) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
-        int failed = queue.failForThread(id);
         threads.deleteThread(id);
-        hub.broadcast(HubEvent.threadDeleted(id));
-        return ResponseEntity.ok(Map.of("ok", true, "failedJobs", failed));
+        return ResponseEntity.ok(Map.of("ok", true, "failedJobs", 0));
     }
 
     /** 批量删除会话；单次最多 500 条，不存在或重复的 id 幂等忽略。 */
@@ -334,7 +222,7 @@ public class AdminController {
             return ResponseEntity.status(400).body(Map.of(
                     "error", "too_many_ids", "message", "单次最多删除 500 条会话"));
         }
-        Set<String> ids = new LinkedHashSet<>();
+        Set<String> ids = new java.util.LinkedHashSet<>();
         for (JsonNode node : idsNode) {
             if (node.isTextual() && !node.asText().isBlank()) ids.add(node.asText());
         }
@@ -343,19 +231,13 @@ public class AdminController {
         }
 
         int deleted = 0;
-        int failedJobs = 0;
         for (String id : ids) {
-            if (threads.getThread(id) == null) continue;
-            failedJobs += queue.failForThread(id);
-            if (threads.deleteThread(id)) {
-                deleted++;
-                hub.broadcast(HubEvent.threadDeleted(id));
-            }
+            if (threads.deleteThread(id)) deleted++;
         }
-        return ResponseEntity.ok(Map.of("ok", true, "deleted", deleted, "failedJobs", failedJobs));
+        return ResponseEntity.ok(Map.of("ok", true, "deleted", deleted, "failedJobs", 0));
     }
 
-    /** 拉黑 / 解除拉黑：被拉黑的会话在网关入口直接收到 403，不再产生待回复请求。 */
+    /** 拉黑 / 解除拉黑：被拉黑的会话在网关与豆奶页入口直接被拒绝。 */
     @PostMapping("/admin/api/threads/{id}/blacklist")
     public ResponseEntity<?> blacklistThread(@PathVariable String id,
                                              @RequestBody(required = false) byte[] rawBody) {
@@ -513,119 +395,6 @@ public class AdminController {
         return rs.wasNull() ? null : value;
     }
 
-    // ---- 回复 / 忽略 / 转发 ----
-
-    @PostMapping("/admin/api/jobs/{id}/reply")
-    public ResponseEntity<?> reply(@PathVariable String id, @RequestBody(required = false) byte[] rawBody) {
-        JsonNode body = Json.tryParse(Json.utf8(rawBody));
-        String content = body != null && body.path("content").isTextual() ? body.path("content").asText() : "";
-        if (content.trim().isEmpty()) return ResponseEntity.status(400).body(Map.of("error", "empty_content"));
-
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT thread_id, status FROM jobs WHERE id = ?", id);
-        if (rows.isEmpty()) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
-        String threadId = String.valueOf(rows.get(0).get("thread_id"));
-        String status = String.valueOf(rows.get(0).get("status"));
-
-        PendingJob liveJob = queue.get(id);
-        if (liveJob != null && liveJob.hasStreamed()) {
-            return ResponseEntity.status(409).body(Map.of(
-                    "error", "forward_in_progress",
-                    "message", "AI 正在流式回复，请等它结束或先忽略这个请求"));
-        }
-
-        if (queue.reply(id, content, null, estimatedTokenRecord(id))) {
-            return ResponseEntity.ok(Map.of("ok", true, "delivered", true));
-        }
-        if ("replied".equals(status)) {
-            return ResponseEntity.status(409).body(Map.of("error", "already_replied"));
-        }
-        threads.appendMessage(threadId, "assistant", content, "console", id);
-        return ResponseEntity.ok(Map.of("ok", true, "delivered", false));
-    }
-
-    @PostMapping("/admin/api/jobs/{id}/ignore")
-    public ResponseEntity<?> ignore(@PathVariable String id) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id FROM jobs WHERE id = ?", id);
-        if (rows.isEmpty()) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
-        queue.ignore(id);
-        return ResponseEntity.ok(Map.of("ok", true));
-    }
-
-    @PostMapping("/admin/api/jobs/{id}/forward")
-    public ResponseEntity<?> forward(@PathVariable String id, @RequestBody(required = false) byte[] rawBody) {
-        JsonNode body = Json.tryParse(Json.utf8(rawBody));
-        String providerId = body != null && body.path("providerId").isTextual()
-                ? body.path("providerId").asText().trim() : "";
-        if (providerId.isEmpty()) return ResponseEntity.status(400).body(Map.of("error", "invalid_provider"));
-
-        PendingJob job = queue.get(id);
-        if (job == null) {
-            List<Map<String, Object>> rows = jdbc.queryForList("SELECT status FROM jobs WHERE id = ?", id);
-            if (rows.isEmpty()) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
-            return ResponseEntity.status(409).body(Map.of("error", "job_ended", "status",
-                    String.valueOf(rows.get(0).get("status"))));
-        }
-
-        Forwarder.ForwardResult result = forwarder.forwardPendingJob(job, providerId);
-        return switch (result.kind()) {
-            case REPLIED -> ResponseEntity.ok(repliedBody(result));
-            case IN_PROGRESS -> ResponseEntity.status(409).body(Map.of("error", "forward_in_progress"));
-            case PROVIDER_NOT_FOUND -> ResponseEntity.status(404).body(Map.of("error", "provider_not_found"));
-            case BAD_REQUEST -> ResponseEntity.status(400).body(Map.of(
-                    "error", "bad_request", "message", result.message() == null ? "" : result.message()));
-            case JOB_ENDED -> ResponseEntity.status(409).body(Map.of(
-                    "error", "job_ended", "status", result.status() == null ? "" : result.status()));
-            case UPSTREAM_ERROR -> ResponseEntity.status(502).body(Map.of(
-                    "error", "upstream_error",
-                    "message", result.message() == null ? "" : result.message(),
-                    "provider", result.providerName() == null ? "" : result.providerName()));
-        };
-    }
-
-    private static Map<String, Object> repliedBody(Forwarder.ForwardResult result) {
-        Map<String, Object> body = Json.obj();
-        body.put("ok", true);
-        body.put("delivered", true);
-        body.put("content", result.content());
-        body.put("providerName", result.providerName());
-        return body;
-    }
-
-    /**
-     * 人工回复的 token 估算：从 request_json 还原 prompt 算输入，回复内容算输出，
-     * 标记 token_source = 'estimated'；解析失败时返回 null（不写 token 列）。
-     */
-    private PendingJob.TokenRecord estimatedTokenRecord(String jobId) {
-        try {
-            List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT j.protocol, j.request_json, t.model FROM jobs j"
-                            + " LEFT JOIN threads t ON t.id = j.thread_id WHERE j.id = ?", jobId);
-            if (rows.isEmpty()) return null;
-            Map<String, Object> row = rows.get(0);
-            String protocol = String.valueOf(row.get("protocol"));
-            JsonNode body = Json.tryParse(String.valueOf(row.get("request_json")));
-            if (body == null) return null;
-
-            ProtocolTypes.ParseResult<?> parsed = ProtocolTypes.ANTHROPIC.equals(protocol)
-                    ? AnthropicProtocol.parse(body)
-                    : OpenAiProtocol.parse(body);
-            if (!parsed.ok()) return null;
-            ProtocolTypes.Prompt prompt = parsed.value() instanceof AnthropicProtocol.ParsedRequest ar
-                    ? ar.prompt()
-                    : ((OpenAiProtocol.ParsedRequest) parsed.value()).prompt();
-
-            int input = ProtocolTypes.estimateTokens(prompt.system() == null ? "" : prompt.system());
-            for (ProtocolTypes.ChatMessage message : prompt.messages()) {
-                input += ProtocolTypes.estimateTokens(message.content());
-            }
-            return new PendingJob.TokenRecord(
-                    row.get("model") == null ? "" : String.valueOf(row.get("model")),
-                    input, 0, 0, "estimated");
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
     // ---- AI 厂商配置 ----
 
     @GetMapping("/admin/api/providers")
@@ -640,8 +409,8 @@ public class AdminController {
         JsonNode body = Json.tryParse(Json.utf8(rawBody));
         try {
             Provider provider = providers.createProvider(new ProviderStore.ProviderInput(
-                    text(body, "name"), text(body, "baseUrl"), text(body, "apiKey"), text(body, "model")));
-            hub.broadcast(HubEvent.providersUpdated());
+                    text(body, "name"), text(body, "baseUrl"), text(body, "apiKey"), text(body, "model"),
+                    body == null || !body.has("pageVisible") ? null : body.path("pageVisible").asBoolean(true)));
             return ResponseEntity.ok(Map.of("provider", ProviderStore.toPublic(provider)));
         } catch (ProviderValidationException e) {
             return providerErrorReply(e);
@@ -649,7 +418,8 @@ public class AdminController {
     }
 
     @PatchMapping("/admin/api/providers/{id}")
-    public ResponseEntity<?> updateProvider(@PathVariable String id, @RequestBody(required = false) byte[] rawBody) {
+    public ResponseEntity<?> updateProvider(@PathVariable String id,
+                                            @RequestBody(required = false) byte[] rawBody) {
         JsonNode body = Json.tryParse(Json.utf8(rawBody));
         if (body == null) body = Json.MAPPER.createObjectNode();
         String[] keys = {"name", "baseUrl", "apiKey", "model"};
@@ -663,11 +433,11 @@ public class AdminController {
                 body.has("name") ? body.get("name").asText() : null,
                 body.has("baseUrl") ? body.get("baseUrl").asText() : null,
                 body.has("apiKey") ? body.get("apiKey").asText() : null,
-                body.has("model") ? body.get("model").asText() : null);
+                body.has("model") ? body.get("model").asText() : null,
+                body.has("pageVisible") ? body.path("pageVisible").asBoolean() : null);
         try {
             Provider provider = providers.updateProvider(id, patch);
             if (provider == null) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
-            hub.broadcast(HubEvent.providersUpdated());
             return ResponseEntity.ok(Map.of("provider", ProviderStore.toPublic(provider)));
         } catch (ProviderValidationException e) {
             return providerErrorReply(e);
@@ -677,17 +447,9 @@ public class AdminController {
     @DeleteMapping("/admin/api/providers/{id}")
     public ResponseEntity<?> deleteProvider(@PathVariable String id) {
         if (providers.getProvider(id) == null) return ResponseEntity.status(404).body(Map.of("error", "not_found"));
-        if (settings.getAutoForwardProviderId().equals(id)) {
-            if (settings.isAutoForwardEnabled()) {
-                return ResponseEntity.status(409).body(Map.of(
-                        "error", "provider_in_use",
-                        "message", "该厂商正被自动转发使用，请先关闭自动转发或切换厂商"));
-            }
-            settings.setAutoForwardProviderId("");
-            hub.broadcast(HubEvent.settingsUpdated());
-        }
+        // 是默认厂商时一并清掉引用，避免别名路由拿到悬空 id
+        if (id.equals(settings.getDefaultProviderId())) settings.setDefaultProviderId("");
         providers.deleteProvider(id);
-        hub.broadcast(HubEvent.providersUpdated());
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
@@ -698,7 +460,8 @@ public class AdminController {
         long startedAt = System.currentTimeMillis();
         try {
             String content = providerClient.callProvider(provider,
-                    new Prompt(provider.model(), null, List.of(new ChatMessage("user", "只回复 OK"))),
+                    new ProtocolTypes.Prompt(provider.model(), null,
+                            List.of(new ProtocolTypes.ChatMessage("user", "只回复 OK"))),
                     20_000, new ProviderClient.AbortHandle()).content();
             int previewLen = Math.min(200, content.length());
             return ResponseEntity.ok(Map.of(
@@ -744,15 +507,6 @@ public class AdminController {
             newTimeout = String.valueOf((long) Math.floor(node.asDouble()));
         }
 
-        String newModel = null;
-        if (body.has("modelName")) {
-            JsonNode node = body.get("modelName");
-            if (node == null || !node.isTextual() || node.asText().trim().isEmpty()) {
-                return ResponseEntity.status(400).body(Map.of("error", "invalid_model_name"));
-            }
-            newModel = node.asText().trim();
-        }
-
         String newPassword = null;
         if (body.has("adminPassword")) {
             JsonNode node = body.get("adminPassword");
@@ -766,14 +520,28 @@ public class AdminController {
             newPassword = node.asText();
         }
 
-        Boolean newAutoEnabled = null;
-        if (body.has("autoForwardEnabled")) {
-            JsonNode node = body.get("autoForwardEnabled");
-            if (node == null || !node.isBoolean()) {
-                return ResponseEntity.status(400).body(Map.of(
-                        "error", "invalid_auto_forward", "message", "自动转发开关必须是布尔值"));
+        String newDefaultProvider = null;
+        if (body.has("defaultProviderId")) {
+            JsonNode node = body.get("defaultProviderId");
+            if (node == null || !node.isTextual()) {
+                return ResponseEntity.status(400).body(Map.of("error", "invalid_default_provider"));
             }
-            newAutoEnabled = node.asBoolean();
+            newDefaultProvider = node.asText().trim();
+            // 空串 = 清除默认厂商；非空时必须存在
+            if (!newDefaultProvider.isEmpty() && providers.getProvider(newDefaultProvider) == null) {
+                return ResponseEntity.status(400).body(Map.of(
+                        "error", "invalid_default_provider", "message", "所选厂商不存在"));
+            }
+        }
+
+        Integer newRateLimit = null;
+        if (body.has("pageRateLimit")) {
+            JsonNode node = body.get("pageRateLimit");
+            if (node == null || !node.isNumber() || node.asInt() < 0 || node.asInt() > 1000) {
+                return ResponseEntity.status(400).body(Map.of(
+                        "error", "invalid_page_rate_limit", "message", "频率限制必须是 0–1000 的整数"));
+            }
+            newRateLimit = node.asInt();
         }
 
         String newSensitiveWords = null;
@@ -800,38 +568,13 @@ public class AdminController {
             newSensitiveEnabled = node.asBoolean();
         }
 
-        String newAutoProvider = null;
-        if (body.has("autoForwardProviderId")) {
-            JsonNode node = body.get("autoForwardProviderId");
-            if (node == null || !node.isTextual()) {
-                return ResponseEntity.status(400).body(Map.of(
-                        "error", "invalid_auto_forward", "message", "厂商 id 必须是字符串"));
-            }
-            newAutoProvider = node.asText().trim();
-        }
-
-        boolean effectiveEnabled = newAutoEnabled != null ? newAutoEnabled : settings.isAutoForwardEnabled();
-        String effectiveProvider = newAutoProvider != null ? newAutoProvider : settings.getAutoForwardProviderId();
-        if (effectiveEnabled) {
-            if (effectiveProvider.isEmpty()) {
-                return ResponseEntity.status(400).body(Map.of(
-                        "error", "invalid_auto_forward", "message", "开启自动转发前请先选择厂商"));
-            }
-            if (providers.getProvider(effectiveProvider) == null) {
-                return ResponseEntity.status(400).body(Map.of(
-                        "error", "invalid_auto_forward", "message", "所选厂商不存在"));
-            }
-        }
-
         if (newTimeout != null) settings.setSetting(SettingsService.DEFAULT_TIMEOUT_MS, newTimeout);
-        if (newModel != null) settings.setSetting(SettingsService.MODEL_NAME, newModel);
         if (newPassword != null) settings.setAdminPassword(newPassword);
-        if (newAutoEnabled != null) settings.setAutoForwardEnabled(newAutoEnabled);
-        if (newAutoProvider != null) settings.setAutoForwardProviderId(newAutoProvider);
+        if (newDefaultProvider != null) settings.setDefaultProviderId(newDefaultProvider);
+        if (newRateLimit != null) settings.setPageRateLimit(newRateLimit);
         if (newSensitiveWords != null) settings.setSensitiveWordsText(newSensitiveWords);
         if (newSensitiveEnabled != null) settings.setSensitiveFilterEnabled(newSensitiveEnabled);
 
-        hub.broadcast(HubEvent.settingsUpdated());
         Map<String, Object> result = settingsPayload();
         result.put("ok", true);
         return ResponseEntity.ok(result);
@@ -840,10 +583,9 @@ public class AdminController {
     private Map<String, Object> settingsPayload() {
         Map<String, Object> payload = Json.obj();
         payload.put("defaultTimeoutMs", settings.getDefaultTimeoutMs());
-        payload.put("modelName", settings.getModelName());
+        payload.put("defaultProviderId", settings.getDefaultProviderId());
+        payload.put("pageRateLimit", settings.getPageRateLimit());
         payload.put("callerKey", settings.getCallerKey() == null ? "" : settings.getCallerKey());
-        payload.put("autoForwardEnabled", settings.isAutoForwardEnabled());
-        payload.put("autoForwardProviderId", settings.getAutoForwardProviderId());
         payload.put("sensitiveWords", settings.getSensitiveWordsText() == null
                 ? "" : settings.getSensitiveWordsText());
         payload.put("sensitiveFilterEnabled", settings.isSensitiveFilterEnabled());
@@ -934,7 +676,6 @@ public class AdminController {
 
         List<Object> args = new ArrayList<>(List.of(start, end));
 
-        // 汇总（含命中单价的行数）
         List<Map<String, Object>> totalsRows = jdbc.queryForList("""
                 SELECT COUNT(*) AS requests,
                        COALESCE(SUM(j.input_tokens), 0) AS input_tokens,
@@ -949,13 +690,11 @@ public class AdminController {
         long outputTokens = ((Number) totalsRow.get("output_tokens")).longValue();
         long cacheReadTokens = ((Number) totalsRow.get("cache_read_tokens")).longValue();
 
-        // 分组行（模型/厂商/来源统一形状），花费在 Java 侧按单价表计算
         List<Map<String, Object>> byModel = usageGroups("j.model", args);
-        List<Map<String, Object>> byProvider = usageGroups("COALESCE(j.via, '人工回复')", args);
+        List<Map<String, Object>> byProvider = usageGroups("COALESCE(j.via, '未知厂商')", args);
         List<Map<String, Object>> bySource = usageGroups(
                 "COALESCE(NULLIF(t.source_client, ''), '未知来源')", args);
 
-        // 按天时序
         List<Map<String, Object>> daily = jdbc.queryForList("""
                 SELECT to_char(to_timestamp(j.created_at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
                        COUNT(*) AS requests,

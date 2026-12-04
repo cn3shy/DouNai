@@ -49,7 +49,7 @@ export const api = {
 
   threads: () => req<{ threads: ThreadSummary[] }>('/admin/api/threads'),
   thread: (id: string) => req<ThreadDetail>(`/admin/api/threads/${id}`),
-  /** 删除会话；该会话下挂起的请求会按超时收尾，调用方收到协议错误码 */
+  /** 删除会话（消息与请求记录一并删除） */
   deleteThread: (id: string) =>
     req<{ ok: boolean; failedJobs: number }>(`/admin/api/threads/${id}`, { method: 'DELETE' }),
   /** 批量删除会话；单次最多 500 条 */
@@ -64,16 +64,6 @@ export const api = {
       method: 'POST',
       body: { blacklisted },
     }),
-
-  reply: (jobId: string, content: string) =>
-    req<{ ok: boolean; delivered: boolean }>(`/admin/api/jobs/${jobId}/reply`, { method: 'POST', body: { content } }),
-  ignore: (jobId: string) => req<{ ok: boolean }>(`/admin/api/jobs/${jobId}/ignore`, { method: 'POST', body: {} }),
-  /** 用指定厂商直接回复挂起请求；上游失败会抛 ApiError（502） */
-  forwardJob: (jobId: string, providerId: string) =>
-    req<{ ok: boolean; delivered: boolean; content: string; providerName: string }>(
-      `/admin/api/jobs/${jobId}/forward`,
-      { method: 'POST', body: { providerId } },
-    ),
 
   /** 请求监控：分页 + 状态/协议/关键词/时间范围过滤 */
   requests: (params: {
@@ -118,11 +108,10 @@ export const api = {
   settings: () => req<SettingsInfo>('/admin/api/settings'),
   patchSettings: (patch: {
     defaultTimeoutMs?: number;
-    modelName?: string;
+    defaultProviderId?: string;
+    pageRateLimit?: number;
     adminPassword?: string;
     currentPassword?: string;
-    autoForwardEnabled?: boolean;
-    autoForwardProviderId?: string;
     sensitiveWords?: string;
     sensitiveFilterEnabled?: boolean;
   }) => req<SettingsInfo & { ok: boolean }>('/admin/api/settings', { method: 'PATCH', body: patch }),

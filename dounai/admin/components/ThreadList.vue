@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { blacklistThread, deleteThread, deleteThreads, remainingSeconds } from '../store';
+import { blacklistThread, deleteThread, deleteThreads } from '../store';
 import type { ThreadSummary } from '../types';
 
-const props = defineProps<{ threads: ThreadSummary[]; selectedId: string | null; now: number }>();
+const props = defineProps<{ threads: ThreadSummary[]; selectedId: string | null }>();
 const emit = defineEmits<{ select: [id: string] }>();
 
 const batchMode = ref(false);
@@ -11,18 +11,16 @@ const selected = ref<Set<string>>(new Set());
 const allSelected = computed(() =>
   props.threads.length > 0 && props.threads.every((t) => selected.value.has(t.id)));
 const selectedThreads = computed(() => props.threads.filter((t) => selected.value.has(t.id)));
-const pendingSelected = computed(() =>
-  selectedThreads.value.filter((t) => t.pendingCount > 0).length);
 
-// 会话被 SSE 删除或列表刷新后，清掉已经不存在的选中项
+// 列表刷新后清掉已经不存在的选中项
 watch(() => props.threads, (threads) => {
   const alive = new Set(threads.map((t) => t.id));
   const next = new Set([...selected.value].filter((id) => alive.has(id)));
   if (next.size !== selected.value.size) selected.value = next;
 });
 
-function timeAgo(ts: number, now: number): string {
-  const s = Math.max(0, Math.floor((now - ts) / 1000));
+function timeAgo(ts: number): string {
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (s < 60) return '刚刚';
   if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
   if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
@@ -54,10 +52,7 @@ function onRowClick(id: string): void {
 async function onBatchDelete(): Promise<void> {
   const items = selectedThreads.value;
   if (items.length === 0) return;
-  const extra = pendingSelected.value > 0
-    ? `\n\n其中 ${pendingSelected.value} 条有挂起中的请求，删除后调用方会立刻收到超时错误。`
-    : '';
-  if (!confirm(`删除选中的 ${items.length} 条会话？\n消息与请求记录一并删除，不可恢复。${extra}`)) return;
+  if (!confirm(`删除选中的 ${items.length} 条会话？\n消息与请求记录一并删除，不可恢复。`)) return;
   try {
     const res = await deleteThreads(items.map((t) => t.id));
     selected.value = new Set();
@@ -71,9 +66,7 @@ async function onBatchDelete(): Promise<void> {
 }
 
 async function onDelete(t: ThreadSummary): Promise<void> {
-  const extra =
-    t.pendingCount > 0 ? '\n\n这条会话还有挂起中的请求，删除后调用方会立刻收到超时错误。' : '';
-  if (!confirm(`删除会话「${t.title || '无标题'}」？\n消息与请求记录一并删除，不可恢复。${extra}`)) return;
+  if (!confirm(`删除会话「${t.title || '无标题'}」？\n消息与请求记录一并删除，不可恢复。`)) return;
   try {
     await deleteThread(t.id);
   } catch {
@@ -116,12 +109,11 @@ async function onBlacklist(t: ThreadSummary): Promise<void> {
 
   <div class="thread-list">
     <div v-if="threads.length === 0" class="empty-hint">暂无会话</div>
-    <!-- 用 div 而非 button：删除按钮要嵌在行内，button 套 button 是非法的 HTML -->
     <div
       v-for="t in threads"
       :key="t.id"
       class="thread-item"
-      :class="{ selected: t.id === selectedId, pending: t.pendingCount > 0, blacklisted: t.blacklisted, checked: selected.has(t.id) }"
+      :class="{ selected: t.id === selectedId, blacklisted: t.blacklisted, checked: selected.has(t.id) }"
       role="button"
       tabindex="0"
       @click="onRowClick(t.id)"
@@ -138,9 +130,6 @@ async function onBlacklist(t: ThreadSummary): Promise<void> {
         />
         <span class="title">{{ t.title || '（无标题）' }}</span>
         <span v-if="t.blacklisted" class="tag blacklisted-tag" title="已拉黑：该会话的新请求会被直接拒绝">已拉黑</span>
-        <span v-if="t.pendingCount > 0 && t.pendingDeadlineAt !== null" class="countdown">
-          ⏳ {{ remainingSeconds(t.pendingDeadlineAt, now) }}s
-        </span>
         <template v-if="!batchMode">
           <button
             class="thread-del thread-ban"
@@ -153,7 +142,7 @@ async function onBlacklist(t: ThreadSummary): Promise<void> {
       <div class="row2">
         <span class="tag source" :title="t.sourceUa">{{ t.sourceClient || '未知来源' }}</span>
         <span class="tag ip">{{ t.sourceIp }}</span>
-        <span class="time">{{ timeAgo(t.updatedAt, now) }}</span>
+        <span class="time">{{ timeAgo(t.updatedAt) }}</span>
       </div>
       <div class="preview">{{ t.lastMessage }}</div>
     </div>

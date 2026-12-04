@@ -12,15 +12,15 @@ class SettingsServiceTest {
     void initialValuesAreSeededOnlyOnce() throws Exception {
         try (TestDb db = new TestDb()) {
             SettingsService settings = new SettingsService(db.jdbc());
-            settings.initSettings(5000, "dounai");
-            settings.initSettings(9999, "other");
+            settings.initSettings(5000);
+            settings.initSettings(9999);
             assertThat(settings.getDefaultTimeoutMs()).isEqualTo(5000);
-            assertThat(settings.getModelName()).isEqualTo("dounai");
+            assertThat(settings.getPageRateLimit()).isEqualTo(SettingsService.DEFAULT_PAGE_RATE_LIMIT);
 
             settings.setSetting(SettingsService.DEFAULT_TIMEOUT_MS, "7000");
             assertThat(settings.getDefaultTimeoutMs()).isEqualTo(7000);
             settings.setSetting(SettingsService.DEFAULT_TIMEOUT_MS, "not-a-number");
-            assertThat(settings.getDefaultTimeoutMs(1234)).isEqualTo(1234);
+            assertThat(settings.defaultTimeoutMs(1234)).isEqualTo(1234);
         }
     }
 
@@ -71,15 +71,18 @@ class SettingsServiceTest {
     }
 
     @Test
-    void autoForwardSettingsPersist() throws Exception {
+    void defaultProviderAndRateLimitPersist() throws Exception {
         try (TestDb db = new TestDb()) {
             SettingsService settings = new SettingsService(db.jdbc());
-            assertThat(settings.isAutoForwardEnabled()).isFalse();
-            assertThat(settings.getAutoForwardProviderId()).isEmpty();
-            settings.setAutoForwardEnabled(true);
-            settings.setAutoForwardProviderId("provider-1");
-            assertThat(settings.isAutoForwardEnabled()).isTrue();
-            assertThat(settings.getAutoForwardProviderId()).isEqualTo("provider-1");
+            assertThat(settings.getDefaultProviderId()).isEmpty();
+            settings.setDefaultProviderId("provider-1");
+            assertThat(settings.getDefaultProviderId()).isEqualTo("provider-1");
+
+            assertThat(settings.getPageRateLimit()).isEqualTo(SettingsService.DEFAULT_PAGE_RATE_LIMIT);
+            settings.setPageRateLimit(0);
+            assertThat(settings.getPageRateLimit()).isZero();
+            settings.setPageRateLimit(-5);
+            assertThat(settings.getPageRateLimit()).isEqualTo(SettingsService.DEFAULT_PAGE_RATE_LIMIT);
         }
     }
 }

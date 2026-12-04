@@ -1,5 +1,5 @@
 import { computed, reactive, ref } from 'vue';
-import { StreamError, fetchModel, streamChat } from './api';
+import { StreamError, fetchModels, streamChat, type ModelOption } from './api';
 import { blobToDataUrl } from './images';
 import { cleanupConversation, loadConversations, saveConversations } from './storage';
 import type { ChatMessage, Conversation, ImageAttachment, PayloadMessage } from './types';
@@ -9,10 +9,15 @@ interface ChatState {
   currentId: string | null;
   streaming: boolean;
   model: string;
+  /** 豆奶页可选模型；空 = 隐藏选择器（后端没配厂商）。 */
+  models: ModelOption[];
 }
 
 /** 每条消息最多重试次数，超过后前端与后端都会拒绝再次生成。 */
 export const MAX_RETRIES = 3;
+
+/** 访客选的模型别名记在 localStorage，跨会话沿用。 */
+const LS_MODEL = 'dounai.model';
 
 /** 全局轻提示，由 App.vue 渲染为 toast。 */
 export const notice = ref('');
@@ -29,7 +34,8 @@ export const state = reactive<ChatState>({
   conversations: [],
   currentId: null,
   streaming: false,
-  model: '豆奶',
+  model: '',
+  models: [],
 });
 
 /** 启动时恢复本地会话（图片 Blob 在 IndexedDB 里，读取是异步的）。 */
@@ -57,6 +63,15 @@ export function newChat(): void {
 
 export function selectConversation(id: string): void {
   state.currentId = id;
+}
+
+export function selectModel(alias: string): void {
+  state.model = alias;
+  try {
+    localStorage.setItem(LS_MODEL, alias);
+  } catch {
+    /* 隐私模式等场景下不可写，忽略 */
+  }
 }
 
 export function deleteConversation(id: string): void {
@@ -170,7 +185,7 @@ async function generate(conversation: Conversation): Promise<void> {
   const controller = abortCtl;
 
   try {
-    const result = await streamChat(await buildPayloadMessages(conversation), {
+    const result = await streamChat(await buildPayloadMessages(conversation), state.model, {
       onDelta(content, reasoning) {
         placeholder.content = content;
         placeholder.reasoning = reasoning;
@@ -245,7 +260,19 @@ export function regenerate(): void {
   void generate(conversation);
 }
 
+/** 启动时拉可选模型列表；记忆里选过的仍可用就恢复它。 */
 export async function loadModel(): Promise<void> {
-  const model = await fetchModel();
-  if (model !== '') state.model = model;
+  const models = await fetchModels();
+  state.models = models;
+  let saved = '';
+  try {
+    saved = localStorage.getItem(LS_MODEL) ?? '';
+  } catch {
+    /* ignore */
+  }
+  if (models.some((m) => m.alias === saved)) {
+    state.model = saved;
+  } else if (models.length > 0) {
+    state.model = models[0]!.alias;
+  }
 }

@@ -1,6 +1,7 @@
 package io.github.cn3shy.dounai.web;
 
 import java.io.IOException;
+import java.util.List;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,16 +12,17 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import io.github.cn3shy.dounai.config.DounaiProperties;
-import io.github.cn3shy.dounai.core.Forwarder;
+import io.github.cn3shy.dounai.core.GatewayStream;
+import io.github.cn3shy.dounai.core.GatewayStream.ProtocolRenderer;
+import io.github.cn3shy.dounai.core.GatewayStream.StreamOutcome;
 import io.github.cn3shy.dounai.core.HttpUtil;
-import io.github.cn3shy.dounai.core.JobQueue;
 import io.github.cn3shy.dounai.core.Json;
-import io.github.cn3shy.dounai.core.PendingJob;
+import io.github.cn3shy.dounai.core.ModelRouter;
+import io.github.cn3shy.dounai.core.ProviderClient;
+import io.github.cn3shy.dounai.core.ProviderStore;
 import io.github.cn3shy.dounai.core.SettingsService;
 import io.github.cn3shy.dounai.core.SourceService;
 import io.github.cn3shy.dounai.core.SourceService.RequestSource;
-import io.github.cn3shy.dounai.core.StreamService;
 import io.github.cn3shy.dounai.core.ThreadStore;
 import io.github.cn3shy.dounai.protocol.OpenAiProtocol;
 import io.github.cn3shy.dounai.protocol.ProtocolTypes;
@@ -28,23 +30,27 @@ import io.github.cn3shy.dounai.protocol.ProtocolTypes.ParseResult;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+/**
+ * OpenAI 协议网关：按请求里的 model 别名路由到厂商，流式直连转发。
+ * 无挂起、无人工等待；上游真实模型名与 Key 都不出服务端。
+ */
 @RestController
 public class OpenAiController {
     private final SettingsService settings;
-    private final DounaiProperties properties;
     private final ThreadStore threads;
-    private final JobQueue queue;
-    private final StreamService streams;
-    private final Forwarder forwarder;
+    private final ModelRouter router;
+    private final ProviderStore providers;
+    private final ProviderClient client;
+    private final GatewayStream streams;
 
-    public OpenAiController(SettingsService settings, DounaiProperties properties, ThreadStore threads, JobQueue queue,
-                            StreamService streams, Forwarder forwarder) {
+    public OpenAiController(SettingsService settings, ThreadStore threads, ModelRouter router,
+                            ProviderStore providers, ProviderClient client, GatewayStream streams) {
         this.settings = settings;
-        this.properties = properties;
         this.threads = threads;
-        this.queue = queue;
+        this.router = router;
+        this.providers = providers;
+        this.client = client;
         this.streams = streams;
-        this.forwarder = forwarder;
     }
 
     @PostMapping({"/v1/chat/completions", "/v1/v1/chat/completions"})
@@ -63,11 +69,17 @@ public class OpenAiController {
         }
 
         OpenAiProtocol.ParsedRequest value = parsed.value();
-        String model = value.prompt().model() == null || value.prompt().model().isEmpty()
-                ? settings.getModelName() : value.prompt().model();
+        ModelRouter.Route route = router.forGateway(value.prompt().model());
+        if (route.provider() == null) {
+            HttpUtil.writeJson(response, 503, OpenAiProtocol.error(
+                    "尚未配置模型厂商，请在操作台添加", "server_error", "no_provider"));
+            return;
+        }
+        String alias = route.exact() ? value.prompt().model() : route.provider().name();
+
         RequestSource source = SourceService.requestSource(request);
         ThreadStore.ResolveResult resolved = threads.resolve(new ThreadStore.ResolveParams(
-                source, ProtocolTypes.OPENAI, model, value.prompt().system(), value.prompt().messages()));
+                source, ProtocolTypes.OPENAI, alias, value.prompt().system(), value.prompt().messages()));
         // IP 限流只针对新建会话：老会话正常聊天不受影响；超限则回滚刚建的会话再拒绝
         if (resolved.created() && threads.newThreadLimitReached(source.ip())) {
             threads.deleteThread(resolved.thread().id());
@@ -79,106 +91,127 @@ public class OpenAiController {
             return;
         }
 
-        String requestJson = body == null || body.isNull() ? "{}" : body.toString();
-        // 豆奶页来的请求：挂起上限更短，自动转发失败立刻回错
-        boolean pageOrigin = "1".equals(request.getHeader(DounaiController.PAGE_HEADER));
-        long timeoutMs = pageOrigin && properties.page() != null
-                ? properties.page().effectiveTimeoutMs(settings.getDefaultTimeoutMs())
-                : settings.getDefaultTimeoutMs();
-        PendingJob job = queue.create(resolved.thread().id(), ProtocolTypes.OPENAI,
-                value.stream() ? "stream" : "non_stream", requestJson, timeoutMs, pageOrigin);
-        threads.linkLatestUserMessageToJob(resolved.thread().id(), job.id());
-
         String id = OpenAiProtocol.newCompletionId();
         long created = System.currentTimeMillis() / 1000;
-        int promptTokens = ProtocolTypes.estimateTokens(joinPrompt(value.prompt()));
-        java.util.function.Consumer<String> onDelivered = content ->
-                threads.appendMessage(resolved.thread().id(), "assistant", content, "api", job.id());
+        String model = alias;
 
-        if (value.stream()) {
-            StreamService.Renderer renderer = new StreamService.Renderer() {
-                @Override
-                public String initial() {
-                    return OpenAiProtocol.completionRoleFrame(id, created, model);
-                }
+        // 请求快照落库（请求监控用）；直接复用 jobs 表，完成后写 status/reply/usage
+        String requestJson = body == null || body.isNull() ? "{}" : body.toString();
+        String jobId = threads.recordRequest(resolved.thread().id(), ProtocolTypes.OPENAI,
+                value.stream() ? "stream" : "non_stream", requestJson);
 
-                @Override
-                public String open() {
-                    return "";
-                }
-
-                @Override
-                public String delta(String text) {
-                    return OpenAiProtocol.completionDeltaFrame(id, created, model, text);
-                }
-
-                @Override
-                public java.util.List<String> finish(String fullText) {
-                    return OpenAiProtocol.completionFinishFrames(new OpenAiProtocol.CompletionParams(
-                            id, created, model, fullText, promptTokens,
-                            ProtocolTypes.estimateTokens(fullText), value.includeUsage()));
-                }
-
-                @Override
-                public String ping() {
-                    return OpenAiProtocol.SSE_PING_COMMENT;
-                }
-
-                @Override
-                public String error() {
-                    return OpenAiProtocol.sseFrame(OpenAiProtocol.timeout());
-                }
-
-                @Override
-                public String failure() {
-                    return OpenAiProtocol.sseFrame(OpenAiProtocol.upstreamFailure());
-                }
-
-                @Override
-                public String failure(String message) {
-                    return OpenAiProtocol.sseFrame(OpenAiProtocol.upstreamFailure(message));
-                }
-            };
-            streams.serveStream(response, job, renderer, onDelivered,
-                    () -> forwarder.maybeAutoForward(job, value.prompt()));
+        if (!value.stream()) {
+            serveNonStream(route.provider(), value, model, resolved.thread().id(), jobId,
+                    id, created, response);
             return;
         }
 
-        forwarder.maybeAutoForward(job, value.prompt());
-        streams.serveNonStream(response, job, content ->
-                        OpenAiProtocol.renderCompletion(new OpenAiProtocol.CompletionParams(
-                                id, created, model, content, promptTokens,
-                                ProtocolTypes.estimateTokens(content), false)),
-                OpenAiProtocol.timeout(), 504, OpenAiProtocol.upstreamFailure(), onDelivered);
+        ProtocolRenderer renderer = new ProtocolRenderer() {
+            @Override
+            public String initial() {
+                return OpenAiProtocol.completionRoleFrame(id, created, model);
+            }
+
+            @Override
+            public String ping() {
+                return OpenAiProtocol.SSE_PING_COMMENT;
+            }
+
+            @Override
+            public String reasoning(String text) {
+                return OpenAiProtocol.completionDeltaFrame(id, created, model, text, null);
+            }
+
+            @Override
+            public String content(String text) {
+                return OpenAiProtocol.completionDeltaFrame(id, created, model, null, text);
+            }
+
+            @Override
+            public List<String> finish(String fullContent, String fullReasoning,
+                                       ProviderClient.TokenUsage usage, int promptTokens) {
+                return OpenAiProtocol.completionFinishFrames(new OpenAiProtocol.CompletionParams(
+                        id, created, model, fullContent, promptTokens,
+                        ProtocolTypes.estimateTokens(fullContent), value.includeUsage()));
+            }
+
+            @Override
+            public String failure(String message) {
+                return OpenAiProtocol.sseFrame(OpenAiProtocol.upstreamFailure(message));
+            }
+        };
+
+        StreamOutcome outcome = streams.serve(response, client, route.provider(), value.prompt(),
+                alias, renderer);
+
+        threads.completeRequest(jobId, outcome.ok() ? "completed" : "failed",
+                outcome.ok() ? outcome.content() : null, route.provider().id(),
+                route.provider().name(), route.provider().model(),
+                outcome.usage(), null);
+        if (outcome.ok()) {
+            try {
+                threads.appendMessage(resolved.thread().id(), "assistant", outcome.content(), "api", jobId);
+            } catch (RuntimeException ignored) {
+                // 会话可能已被操作台删除
+            }
+        }
+    }
+
+    /** 非流式：同步调用上游，按 OpenAI chat.completion 形状返回。 */
+    private void serveNonStream(ProviderStore.Provider provider, OpenAiProtocol.ParsedRequest value,
+                                String model, String threadId, String jobId, String id, long created,
+                                HttpServletResponse response) throws IOException {
+        int promptTokens = estimatePrompt(value.prompt());
+        try {
+            ProviderClient.ProviderResult result = client.callProvider(provider, value.prompt(),
+                    ProviderClient.PROVIDER_TIMEOUT_MS, new ProviderClient.AbortHandle());
+            threads.completeRequest(jobId, "completed", result.content(), provider.id(),
+                    provider.name(), provider.model(), result.usage(), null);
+            try {
+                threads.appendMessage(threadId, "assistant", result.content(), "api", jobId);
+            } catch (RuntimeException ignored) {
+                // 会话可能已被操作台删除
+            }
+            HttpUtil.writeJson(response, 200, OpenAiProtocol.renderCompletion(
+                    new OpenAiProtocol.CompletionParams(id, created, model, result.content(),
+                            promptTokens, ProtocolTypes.estimateTokens(result.content()), value.includeUsage())));
+        } catch (ProviderClient.ProviderError e) {
+            String message = e.getMessage() == null || e.getMessage().isBlank() ? "上游调用失败" : e.getMessage();
+            threads.completeRequest(jobId, "failed", null, provider.id(), provider.name(),
+                    provider.model(), ProviderClient.TokenUsage.UNKNOWN, null);
+            int status = e.code() == ProviderClient.ErrorCode.UPSTREAM_TIMEOUT ? 504 : 502;
+            HttpUtil.writeJson(response, status, OpenAiProtocol.upstreamFailure(message));
+        }
+    }
+
+    private static int estimatePrompt(ProtocolTypes.Prompt prompt) {
+        int tokens = ProtocolTypes.estimateTokens(prompt.system() == null ? "" : prompt.system());
+        for (ProtocolTypes.ChatMessage message : prompt.messages()) {
+            tokens += ProtocolTypes.estimateTokens(message.content());
+        }
+        return tokens;
     }
 
     @GetMapping("/v1/models")
-    public ResponseEntity<?> models(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    public ResponseEntity<?> models(HttpServletRequest request) {
         if (!CallerAuth.requireCallerKey(settings, request)) {
-            HttpUtil.writeJson(response, 401, OpenAiProtocol.invalidKey());
-            return null;
+            return ResponseEntity.status(401).body(OpenAiProtocol.invalidKey());
         }
-        return ResponseEntity.ok(OpenAiProtocol.renderModels(settings.getModelName(),
-                System.currentTimeMillis() / 1000));
+        return ResponseEntity.ok(OpenAiProtocol.renderModels(
+                allAliases(), System.currentTimeMillis() / 1000));
     }
 
     @GetMapping("/v1/models/{id}")
-    public ResponseEntity<?> model(@PathVariable String id, HttpServletRequest request,
-                                   HttpServletResponse response) throws IOException {
+    public ResponseEntity<?> model(@PathVariable String id, HttpServletRequest request) {
         if (!CallerAuth.requireCallerKey(settings, request)) {
-            HttpUtil.writeJson(response, 401, OpenAiProtocol.invalidKey());
-            return null;
+            return ResponseEntity.status(401).body(OpenAiProtocol.invalidKey());
         }
-        return ResponseEntity.ok(OpenAiProtocol.renderModel(settings.getModelName(),
-                System.currentTimeMillis() / 1000));
+        return ResponseEntity.ok(OpenAiProtocol.renderModel(id, System.currentTimeMillis() / 1000));
     }
 
-    private static String joinPrompt(ProtocolTypes.Prompt prompt) {
-        StringBuilder sb = new StringBuilder();
-        sb.append(prompt.system() == null ? "" : prompt.system());
-        for (ProtocolTypes.ChatMessage message : prompt.messages()) {
-            sb.append('\n').append(message.content());
-        }
-        return sb.toString();
+    private List<String> allAliases() {
+        List<String> out = new java.util.ArrayList<>();
+        for (ProviderStore.Provider provider : providers.listProviders()) out.add(provider.name());
+        return out;
     }
 }

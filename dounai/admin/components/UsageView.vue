@@ -274,8 +274,7 @@ function switchRange(key: RangeKey): void {
       </div>
 
       <p class="note muted usage-footnote">
-        统计口径：只含版本升级后有 token 数据的请求；人工回复的 token 为估算值（不计花费），
-        AI 转发为上游回报的真实值。花费按「设置 → 模型单价」估算，
+        统计口径：只含版本升级后有 token 数据的请求（上游回报的真实值）。花费按「设置 → 模型单价」估算，
         <template v-if="data.totals.costs.unpricedRequests > 0">
           另有 {{ data.totals.costs.unpricedRequests }} 条请求的模型未配价、未计入花费。
         </template>

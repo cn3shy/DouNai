@@ -247,8 +247,15 @@ public final class OpenAiProtocol {
     }
 
     public static String completionDeltaFrame(String id, long created, String model, String text) {
+        return completionDeltaFrame(id, created, model, null, text);
+    }
+
+    /** 带 reasoning_content 的 delta 帧：思考模型的上游增量原样透传（DeepSeek 风格扩展字段）。 */
+    public static String completionDeltaFrame(String id, long created, String model,
+                                              String reasoning, String text) {
         Map<String, Object> delta = Json.obj();
-        delta.put("content", text);
+        if (reasoning != null) delta.put("reasoning_content", reasoning);
+        if (text != null) delta.put("content", text);
 
         Map<String, Object> choice = Json.obj();
         choice.put("index", 0);
@@ -290,10 +297,14 @@ public final class OpenAiProtocol {
         return model;
     }
 
-    public static Map<String, Object> renderModels(String modelName, long created) {
+    /** 列出厂商公开别名；至少回显一个占位，避免外部客户端模型列表为空时无法选择。 */
+    public static Map<String, Object> renderModels(List<String> aliases, long created) {
+        if (aliases == null || aliases.isEmpty()) aliases = List.of("dounai");
+        List<Map<String, Object>> data = new java.util.ArrayList<>();
+        for (String alias : aliases) data.add(renderModel(alias, created));
         Map<String, Object> body = Json.obj();
         body.put("object", "list");
-        body.put("data", List.of(renderModel(modelName, created)));
+        body.put("data", data);
         return body;
     }
 

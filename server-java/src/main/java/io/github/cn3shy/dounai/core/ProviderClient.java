@@ -135,6 +135,20 @@ public class ProviderClient {
         }
     }
 
+    /** 上游每吐一段增量就回调一次；至少一个参数非空。 */
+    @FunctionalInterface
+    public interface StreamListener {
+        /**
+         * @param contentDelta 正文增量（没有则为空串）
+         * @param reasoningDelta 思考过程增量（没有则为空串）
+         */
+        void onDelta(String contentDelta, String reasoningDelta);
+    }
+
+    /** 流式调用的完整结果：正文、思考过程与 usage。 */
+    public record StreamResult(String content, String reasoning, TokenUsage usage) {
+    }
+
     public ProviderResult callProvider(Provider provider, Prompt prompt, long timeoutMs, AbortHandle abort) {
         long budget = timeoutMs > 0 ? timeoutMs : PROVIDER_TIMEOUT_MS;
         HttpRequest request = request(provider, prompt, false)
@@ -171,18 +185,12 @@ public class ProviderClient {
             throw new ProviderError(ErrorCode.UPSTREAM_HTTP_ERROR,
                     upstreamErrorMessage(response.statusCode(), response.body()), response.statusCode());
         }
-        JsonNode data;
-        try {
-            data = Json.parse(response.body());
-        } catch (Exception e) {
-            throw new ProviderError(ErrorCode.UPSTREAM_BAD_RESPONSE,
-                    "上游返回的不是 JSON（检查接口地址是否指向 OpenAI 兼容服务）");
-        }
+        JsonNode data = parseOrBadResponse(response.body());
         return new ProviderResult(completionFromParsed(data), usageFromJson(data));
     }
 
-    public ProviderResult callProviderStream(Provider provider, Prompt prompt, long timeoutMs,
-                                             AbortHandle abort, Consumer<String> onDelta) {
+    public StreamResult callProviderStream(Provider provider, Prompt prompt, long timeoutMs,
+                                           AbortHandle abort, StreamListener listener) {
         long budget = timeoutMs > 0 ? timeoutMs : PROVIDER_TIMEOUT_MS;
         AtomicBoolean idleTimedOut = new AtomicBoolean(false);
         ScheduledFuture<?>[] idleTask = new ScheduledFuture<?>[1];
@@ -235,12 +243,21 @@ public class ProviderClient {
             // 有的"兼容"端点会忽略 stream=true 直接回 JSON：按非流式解析，再一次性下发
             if (contentType.contains("application/json")) {
                 String text = readAll(body);
-                String content = completionFromJson(text);
-                onDelta.accept(content);
-                return new ProviderResult(content, usageFromJson(Json.tryParse(text)));
+                JsonNode data = parseOrBadResponse(text);
+                JsonNode message = data.path("choices").path(0).path("message");
+                String content = contentToString(message.get("content"));
+                if (content.trim().isEmpty()) {
+                    throw new ProviderError(ErrorCode.UPSTREAM_EMPTY, "上游返回了空内容");
+                }
+                String reasoning = contentToString(message.get("reasoning_content"));
+                if (reasoning.isEmpty()) reasoning = contentToString(message.get("reasoning"));
+                if (!reasoning.isEmpty()) listener.onDelta("", reasoning);
+                listener.onDelta(content, "");
+                return new StreamResult(content, reasoning, usageFromJson(data));
             }
 
             StringBuilder content = new StringBuilder();
+            StringBuilder reasoning = new StringBuilder();
             TokenUsage usage = TokenUsage.UNKNOWN;
             boolean streamDone = false;
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
@@ -270,13 +287,17 @@ public class ProviderClient {
                     if (chunkUsage.known()) usage = chunkUsage;
                     JsonNode choices = data.get("choices");
                     if (choices != null && choices.isArray() && !choices.isEmpty()) {
-                        JsonNode delta = choices.get(0).get("delta");
-                        if (delta != null) {
-                            String text = contentToString(delta.get("content"));
-                            if (!text.isEmpty()) {
-                                content.append(text);
-                                onDelta.accept(text);
-                            }
+                        JsonNode delta = choices.get(0).path("delta");
+                        String reason = contentToString(delta.get("reasoning_content"));
+                        if (reason.isEmpty()) reason = contentToString(delta.get("reasoning"));
+                        if (!reason.isEmpty()) {
+                            reasoning.append(reason);
+                            listener.onDelta("", reason);
+                        }
+                        String text = contentToString(delta.get("content"));
+                        if (!text.isEmpty()) {
+                            content.append(text);
+                            listener.onDelta(text, "");
                         }
                     }
                 }
@@ -291,7 +312,7 @@ public class ProviderClient {
             if (content.toString().trim().isEmpty()) {
                 throw new ProviderError(ErrorCode.UPSTREAM_EMPTY, "上游返回了空内容");
             }
-            return new ProviderResult(content.toString(), usage);
+            return new StreamResult(content.toString(), reasoning.toString(), usage);
         } finally {
             if (idleTask[0] != null) idleTask[0].cancel(false);
             abort.closeBody();
@@ -362,15 +383,13 @@ public class ProviderClient {
         return messages;
     }
 
-    private static String completionFromJson(String text) {
-        JsonNode data;
+    private static JsonNode parseOrBadResponse(String text) {
         try {
-            data = Json.parse(text);
+            return Json.parse(text);
         } catch (Exception e) {
             throw new ProviderError(ErrorCode.UPSTREAM_BAD_RESPONSE,
                     "上游返回的不是 JSON（检查接口地址是否指向 OpenAI 兼容服务）");
         }
-        return completionFromParsed(data);
     }
 
     private static String completionFromParsed(JsonNode data) {

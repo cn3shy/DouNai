@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class Migrations {
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
@@ -61,7 +61,7 @@ public class Migrations {
             throw new IllegalStateException("数据库迁移失败", e);
         }
 
-        // 重启语义：内存中的挂起请求随进程消失，遗留 pending 一律标记 dropped
+        // 重启语义：在途请求随进程消失，遗留 pending 一律标记 dropped，避免监控里永远挂着"进行中"
         jdbc.update("UPDATE jobs SET status = 'dropped' WHERE status = 'pending'");
     }
 
@@ -172,6 +172,23 @@ public class Migrations {
               created_at       BIGINT NOT NULL,
               updated_at       BIGINT NOT NULL
             );
+            """,
+
+            // v4：人工回复下线，豆奶页直连厂商。
+            // providers.page_visible：该厂商是否对豆奶页开放（公开别名）。默认 1 让存量部署升级后
+            // 行为不中断；紧接着把"当前自动转发厂商"之外的厂商置 0，避免升级后一次性公开所有历史厂商。
+            // settings.auto_forward_provider_id 原地改义为"默认厂商"（键名不变，存量配置直接沿用）；
+            // auto_forward_enabled / model_name 随人工转发一起废弃。
+            """
+            ALTER TABLE providers ADD COLUMN page_visible INTEGER NOT NULL DEFAULT 1;
+
+            UPDATE providers SET page_visible = 0
+            WHERE NOT EXISTS (
+              SELECT 1 FROM settings
+              WHERE settings.key = 'auto_forward_provider_id' AND settings.value = providers.id
+            );
+
+            DELETE FROM settings WHERE key IN ('auto_forward_enabled', 'model_name');
             """,
     };
 }

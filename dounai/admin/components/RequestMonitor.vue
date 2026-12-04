@@ -38,13 +38,15 @@ function toLocalEnd(value: string): number | undefined {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  pending: '待回复',
-  replied: '已回复',
-  timeout: '超时',
-  cancelled: '已取消',
-  superseded: '被替代',
-  dropped: '已丢弃',
-  failed: '转发失败',
+  pending: '进行中',
+  completed: '已完成',
+  failed: '失败',
+  // 人工回复时代的旧记录
+  replied: '已回复（旧）',
+  timeout: '超时（旧）',
+  cancelled: '已取消（旧）',
+  superseded: '被替代（旧）',
+  dropped: '已丢弃（旧）',
 };
 
 let loadSeq = 0;
@@ -177,13 +179,9 @@ onUnmounted(() => {
     <div class="monitor-filters">
       <select v-model="status" @change="applyFilters">
         <option value="">全部状态</option>
-        <option value="pending">待回复</option>
-        <option value="replied">已回复</option>
-        <option value="timeout">超时</option>
-        <option value="cancelled">已取消</option>
-        <option value="superseded">被新请求替代</option>
-        <option value="dropped">重启丢弃</option>
-        <option value="failed">转发失败</option>
+        <option value="pending">进行中</option>
+        <option value="completed">已完成</option>
+        <option value="failed">失败</option>
       </select>
       <select v-model="protocol" @change="applyFilters">
         <option value="">全部协议</option>

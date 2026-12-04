@@ -12,7 +12,7 @@ import io.github.cn3shy.dounai.core.ProviderStore.ProviderValidationException;
 
 class ProviderStoreTest {
     private static final ProviderInput INPUT = new ProviderInput(
-            "DeepSeek", "https://api.deepseek.com/v1", "sk-test-key-1234", "deepseek-chat");
+            "DeepSeek", "https://api.deepseek.com/v1", "sk-test-key-1234", "deepseek-chat", null);
 
     @Test
     void normalizeBaseUrl() {
@@ -49,18 +49,22 @@ class ProviderStoreTest {
             ProviderStore store = new ProviderStore(db.jdbc());
             var created = store.createProvider(INPUT);
             assertThat(created.name()).isEqualTo("DeepSeek");
+            assertThat(created.pageVisible()).isTrue();
             assertThat(store.listProviders()).hasSize(1);
 
             var updated = store.updateProvider(created.id(), new ProviderPatch(
-                    "DS", "https://api.deepseek.com", null, "deepseek-reasoner"));
+                    "DS", "https://api.deepseek.com", null, "deepseek-reasoner", false));
             assertThat(updated.name()).isEqualTo("DS");
             assertThat(updated.baseUrl()).isEqualTo("https://api.deepseek.com");
             assertThat(updated.model()).isEqualTo("deepseek-reasoner");
+            assertThat(updated.pageVisible()).isFalse();
             assertThat(updated.apiKey()).isEqualTo(INPUT.apiKey());
 
-            var keepKey = store.updateProvider(created.id(), new ProviderPatch(null, null, "", null));
+            var keepKey = store.updateProvider(created.id(), new ProviderPatch(null, null, "", null, null));
             assertThat(keepKey.apiKey()).isEqualTo(INPUT.apiKey());
+            assertThat(keepKey.pageVisible()).isFalse();
 
+            assertThat(store.listPageVisible()).isEmpty();
             assertThat(store.deleteProvider(created.id())).isTrue();
             assertThat(store.getProvider(created.id())).isNull();
         }
@@ -72,11 +76,11 @@ class ProviderStoreTest {
             ProviderStore store = new ProviderStore(db.jdbc());
             store.createProvider(INPUT);
             assertThatThrownBy(() -> store.createProvider(INPUT)).isInstanceOf(ProviderValidationException.class);
-            assertThatThrownBy(() -> store.createProvider(new ProviderInput(" ", "https://x/v1", "k", "m")))
+            assertThatThrownBy(() -> store.createProvider(new ProviderInput(" ", "https://x/v1", "k", "m", null)))
                     .isInstanceOf(ProviderValidationException.class);
-            assertThatThrownBy(() -> store.createProvider(new ProviderInput("n", "https://x/v1", "", "m")))
+            assertThatThrownBy(() -> store.createProvider(new ProviderInput("n", "https://x/v1", "", "m", null)))
                     .isInstanceOf(ProviderValidationException.class);
-            assertThatThrownBy(() -> store.createProvider(new ProviderInput("n", "https://x/v1", "k", "")))
+            assertThatThrownBy(() -> store.createProvider(new ProviderInput("n", "https://x/v1", "k", "", null)))
                     .isInstanceOf(ProviderValidationException.class);
         }
         assertThat(ProviderStore.maskApiKey("sk-test-key-1234")).isEqualTo("••••••••1234");

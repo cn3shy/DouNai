@@ -192,6 +192,71 @@ public final class AnthropicProtocol {
         return eventFrame("content_block_delta", data);
     }
 
+    // ---- thinking 块（思考模型的 reasoning 透传）：block 0 = thinking，block 1 = text ----
+
+    public static String thinkingOpenBlockFrame() {
+        Map<String, Object> block = Json.obj();
+        block.put("type", "thinking");
+        block.put("thinking", "");
+
+        Map<String, Object> data = Json.obj();
+        data.put("type", "content_block_start");
+        data.put("index", 0);
+        data.put("content_block", block);
+        return eventFrame("content_block_start", data);
+    }
+
+    public static String thinkingDeltaFrame(String text) {
+        Map<String, Object> delta = Json.obj();
+        delta.put("type", "thinking_delta");
+        delta.put("thinking", text);
+
+        Map<String, Object> data = Json.obj();
+        data.put("type", "content_block_delta");
+        data.put("index", 0);
+        data.put("delta", delta);
+        return eventFrame("content_block_delta", data);
+    }
+
+    public static String thinkingCloseBlockFrame() {
+        Map<String, Object> stop = Json.obj();
+        stop.put("type", "content_block_stop");
+        stop.put("index", 0);
+        return eventFrame("content_block_stop", stop);
+    }
+
+    /** 正文块在 index 1（thinking 块占 0 时）。 */
+    public static String messageOpenTextBlockAt(int index) {
+        Map<String, Object> block = Json.obj();
+        block.put("type", "text");
+        block.put("text", "");
+
+        Map<String, Object> data = Json.obj();
+        data.put("type", "content_block_start");
+        data.put("index", index);
+        data.put("content_block", block);
+        return eventFrame("content_block_start", data);
+    }
+
+    public static String messageDeltaFrameAt(int index, String text) {
+        Map<String, Object> delta = Json.obj();
+        delta.put("type", "text_delta");
+        delta.put("text", text);
+
+        Map<String, Object> data = Json.obj();
+        data.put("type", "content_block_delta");
+        data.put("index", index);
+        data.put("delta", delta);
+        return eventFrame("content_block_delta", data);
+    }
+
+    public static String messageCloseBlockAt(int index) {
+        Map<String, Object> stop = Json.obj();
+        stop.put("type", "content_block_stop");
+        stop.put("index", index);
+        return eventFrame("content_block_stop", stop);
+    }
+
     public static List<String> messageFinishFrames(MessageParams p) {
         Map<String, Object> stop = Json.obj();
         stop.put("type", "content_block_stop");

@@ -12,6 +12,7 @@ import {
   newChat,
   regenerate,
   selectConversation,
+  selectModel,
   send,
   state,
   stop,
@@ -64,7 +65,12 @@ function onFill(text: string): void {
     />
 
     <main class="main">
-      <TopBar :model="state.model" @menu="sidebarOpen = true" />
+      <TopBar
+        :model="state.model"
+        :models="state.models"
+        @menu="sidebarOpen = true"
+        @select-model="selectModel"
+      />
 
       <WelcomeScreen v-if="!hasMessages" @fill="onFill" />
       <ChatMessages

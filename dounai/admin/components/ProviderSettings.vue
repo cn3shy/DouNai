@@ -4,7 +4,7 @@ import { removeProvider, saveProvider, state, testProvider } from '../store';
 import type { ProviderInfo } from '../types';
 
 const editingId = ref<string | null>(null);
-const form = ref({ name: '', baseUrl: '', apiKey: '', model: '' });
+const form = ref({ name: '', baseUrl: '', apiKey: '', model: '', pageVisible: true });
 const busy = ref(false);
 const msg = ref('');
 const testResults = ref<Record<string, { ok: boolean; text: string }>>({});
@@ -17,12 +17,12 @@ function resultOf(id: string): { ok: boolean; text: string } | null {
 
 function resetForm(): void {
   editingId.value = null;
-  form.value = { name: '', baseUrl: '', apiKey: '', model: '' };
+  form.value = { name: '', baseUrl: '', apiKey: '', model: '', pageVisible: true };
 }
 
 function startEdit(p: ProviderInfo): void {
   editingId.value = p.id;
-  form.value = { name: p.name, baseUrl: p.baseUrl, apiKey: '', model: p.model };
+  form.value = { name: p.name, baseUrl: p.baseUrl, apiKey: '', model: p.model, pageVisible: p.pageVisible };
   msg.value = '';
 }
 
@@ -35,6 +35,7 @@ async function save(): Promise<void> {
       baseUrl: form.value.baseUrl.trim(),
       apiKey: form.value.apiKey,
       model: form.value.model.trim(),
+      pageVisible: form.value.pageVisible,
     },
     editingId.value ?? undefined,
   );
@@ -75,6 +76,7 @@ async function test(p: ProviderInfo): Promise<void> {
           <div class="provider-title">
             <b>{{ p.name }}</b>
             <span class="tag">{{ p.model }}</span>
+            <span v-if="p.pageVisible" class="tag page-visible-tag">豆奶页可见</span>
           </div>
           <div class="provider-url">{{ p.baseUrl }}</div>
           <div class="provider-key">Key：{{ p.apiKeyMasked || '未设置' }}</div>
@@ -98,11 +100,11 @@ async function test(p: ProviderInfo): Promise<void> {
       <h4>{{ isEditing ? '编辑厂商' : '添加厂商' }}</h4>
       <div class="provider-form-grid">
         <label>
-          名称
-          <input v-model="form.name" placeholder="DeepSeek" />
+          公开别名（访客与调用方看到的模型名）
+          <input v-model="form.name" placeholder="豆奶-Pro" />
         </label>
         <label>
-          模型名
+          上游模型名
           <input v-model="form.model" placeholder="deepseek-chat" />
         </label>
         <label class="wide">
@@ -118,6 +120,10 @@ async function test(p: ProviderInfo): Promise<void> {
             :placeholder="isEditing ? '留空表示不修改' : 'sk-...'"
           />
         </label>
+        <label class="check-row wide">
+          <input v-model="form.pageVisible" type="checkbox" />
+          对豆奶页开放（访客能在模型选择器里看到并选用）
+        </label>
       </div>
       <div class="provider-form-actions">
         <button class="primary-btn" :disabled="busy" @click="save">
@@ -132,7 +138,10 @@ async function test(p: ProviderInfo): Promise<void> {
         <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>（qwen-plus）；GLM
         <code>https://open.bigmodel.cn/api/paas/v4</code>（glm-4-flash）。
       </p>
-      <p class="note muted">API Key 只存本地数据库，接口只回显末四位；编辑时留空即沿用旧 Key。</p>
+      <p class="note muted">
+        公开别名是模型对外唯一标识：访客与调用方都只看到它，真实上游模型名、接口地址与 Key 不出服务端。
+        API Key 只存本地数据库，接口只回显末四位；编辑时留空即沿用旧 Key。
+      </p>
     </div>
   </section>
 </template>

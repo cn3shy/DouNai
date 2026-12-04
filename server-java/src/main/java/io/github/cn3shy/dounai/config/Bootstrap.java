@@ -26,7 +26,7 @@ public class Bootstrap {
     @PostConstruct
     public void init() {
         migrations.migrate();
-        settings.initSettings(properties.defaultTimeoutMs(), properties.modelNameOr("dounai"));
+        settings.initSettings(properties.defaultTimeoutMs());
         bootstrapAdminPassword();
         bootstrapCallerKey();
     }
