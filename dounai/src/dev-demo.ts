@@ -148,7 +148,25 @@ function chatReply(body: Record<string, unknown>): Response {
   const conversationId = typeof body.conversationId === 'string' && body.conversationId !== ''
     ? body.conversationId
     : `demo-${Date.now().toString(36)}`;
-  const chunks = reply.match(/.{1,6}/gs) ?? [reply];
+  const reasoning = '先判断这个问题需不需要联网：像这种时效性问题，先搜索再回答会更稳。';
+  const reasoningChunks = reasoning.match(/.{1,4}/gs) ?? [reasoning];
+  const textChunks = reply.match(/.{1,6}/gs) ?? [reply];
+  const events: Array<Record<string, unknown>> = [
+    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
+    ...reasoningChunks.map((text) => ({
+      type: 'content_block_delta',
+      index: 0,
+      delta: { type: 'thinking_delta', thinking: text },
+    })),
+    { type: 'content_block_stop', index: 0 },
+    { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+    ...textChunks.map((text) => ({
+      type: 'content_block_delta',
+      index: 1,
+      delta: { type: 'text_delta', text },
+    })),
+    { type: 'message_stop' },
+  ];
   const encoder = new TextEncoder();
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -156,18 +174,14 @@ function chatReply(body: Record<string, unknown>): Response {
     start(controller) {
       let index = 0;
       timer = setInterval(() => {
-        if (index >= chunks.length) {
-          controller.enqueue(encoder.encode('data: {"type":"message_stop"}\n\n'));
+        if (index >= events.length) {
           controller.close();
           if (timer !== null) clearInterval(timer);
           return;
         }
-        const text = chunks[index] ?? '';
+        const event = events[index];
         index += 1;
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-          type: 'content_block_delta',
-          delta: { type: 'text_delta', text },
-        })}\n\n`));
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
       }, 45);
     },
     cancel() {

@@ -271,6 +271,9 @@ export async function send(text: string, images?: PendingImage[]): Promise<boole
     };
     state.conversations.unshift(conversation);
     state.currentId = conversation.id;
+    // unshift 后必须从响应式数组取回代理对象；否则流式写入的是原始对象，
+    // 新会话首条（尤其是带搜索工具、正文很晚才到）不会触发 Vue 更新。
+    conversation = currentConversation.value ?? conversation;
   }
 
   const previous = lastUser(conversation);
