@@ -1,0 +1,54 @@
+/* highlight.js 的主题化配色：跟随豆奶铺的明暗 token。 */
+.hljs {
+  color: var(--dn-text-1);
+  background: transparent;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--dn-text-3);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-section,
+.hljs-link {
+  color: var(--dn-accent);
+}
+
+.hljs-string,
+.hljs-attr,
+.hljs-template-tag,
+.hljs-template-variable {
+  color: var(--dn-ok);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--dn-accent);
+}
+
+.hljs-title,
+.hljs-name,
+.hljs-type {
+  color: var(--dn-text-1);
+  font-weight: 600;
+}
+
+.hljs-built_in,
+.hljs-builtin-name,
+.hljs-variable,
+.hljs-params {
+  color: var(--dn-text-2);
+}
+
+.hljs-tag {
+  color: var(--dn-text-3);
+}
+
+.hljs-meta {
+  color: var(--dn-text-3);
+}

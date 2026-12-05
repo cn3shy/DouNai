@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { ApiError, api } from './api';
 import type {
+  AdminView,
   ProviderInfo,
   ProviderInput,
   RequestDetail,
@@ -19,7 +20,20 @@ export const state = reactive({
   detail: null as ThreadDetail | null,
   settings: null as SettingsInfo | null,
   providers: [] as ProviderInfo[],
+  /** 当前顶层视图；hash 路由由 AppShell 负责。 */
+  view: 'threads' as AdminView,
+  /** 顶带右侧的状态行，由各视图写入。 */
+  statusText: '',
 });
+
+export function setView(view: AdminView): void {
+  state.view = view;
+  state.statusText = '';
+}
+
+export function setStatusText(text: string): void {
+  state.statusText = text;
+}
 
 export async function bootstrap(): Promise<void> {
   try {
@@ -40,8 +54,13 @@ export async function login(password: string): Promise<void> {
     state.authed = true;
     await Promise.all([refreshThreads(), refreshSettings(), refreshProviders()]);
   } catch (err) {
-    state.loginError =
-      err instanceof ApiError && err.status === 429 ? '尝试次数过多，请 1 分钟后再试' : '密码错误';
+    if (err instanceof ApiError && err.status === 429) {
+      state.loginError = '尝试次数过多，请 1 分钟后再试';
+    } else if (err instanceof ApiError && err.status === 401) {
+      state.loginError = '密码错误';
+    } else {
+      state.loginError = '连接失败，请检查服务是否在运行';
+    }
   }
 }
 
