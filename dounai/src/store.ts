@@ -22,6 +22,12 @@ interface ChatState {
   /** 后端配置了 SearXNG 时开放联网搜索。 */
   webSearchAvailable: boolean;
   webSearch: boolean;
+  /** 首屏会话加载中；货架与欢迎屏显示骨架。 */
+  booting: boolean;
+  /** 桌面端历史货架是否展开；偏好记在 localStorage。 */
+  shelfOpen: boolean;
+  /** 服务端会话列表上限 200，返回满额时页面标注「最近 200 条」。 */
+  conversationLimitReached: boolean;
 }
 
 /** 每条消息最多重试次数，超过后前端会拒绝再次生成。 */
@@ -30,16 +36,37 @@ export const MAX_RETRIES = 3;
 /** 访客选的模型别名记在 localStorage，新一轮对话沿用。 */
 const LS_MODEL = 'dounai.model';
 const LS_WEB_SEARCH = 'dounai.websearch';
+const LS_SHELF = 'dounai.shelfOpen';
+
+function readShelfOpen(): boolean {
+  try {
+    const raw = localStorage.getItem(LS_SHELF);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    /* 隐私模式等场景下不可读，走默认 */
+  }
+  return typeof window !== 'undefined' && window.matchMedia('(min-width: 1180px)').matches;
+}
 
 /** 全局轻提示，由 App.vue 渲染为 toast。 */
 export const notice = ref('');
+export const noticeKind = ref<'info' | 'danger'>('info');
 
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
-function showNotice(message: string): void {
+function showNotice(message: string, kind: 'info' | 'danger' = 'info'): void {
   notice.value = message;
+  noticeKind.value = kind;
   if (noticeTimer !== null) clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { notice.value = ''; }, 2500);
+  noticeTimer = setTimeout(() => {
+    notice.value = '';
+    noticeKind.value = 'info';
+  }, 2500);
+}
+
+export function notify(message: string, kind: 'info' | 'danger' = 'info'): void {
+  showNotice(message, kind);
 }
 
 export const state = reactive<ChatState>({
@@ -50,7 +77,23 @@ export const state = reactive<ChatState>({
   models: [],
   webSearchAvailable: false,
   webSearch: false,
+  booting: true,
+  shelfOpen: readShelfOpen(),
+  conversationLimitReached: false,
 });
+
+export function setShelfOpen(value: boolean): void {
+  state.shelfOpen = value;
+  try {
+    localStorage.setItem(LS_SHELF, value ? '1' : '0');
+  } catch {
+    /* 隐私模式等场景下不可写，忽略 */
+  }
+}
+
+export function toggleShelf(): void {
+  setShelfOpen(!state.shelfOpen);
+}
 
 export const currentConversation = computed<Conversation | null>(() =>
   state.conversations.find((c) => c.id === state.currentId) ?? null);
@@ -85,39 +128,46 @@ function writeStored(key: string, value: string): void {
  * 且服务端为空，一次性导入并清理旧数据。
  */
 export async function initConversations(): Promise<void> {
-  const config = await fetchConfig();
-  state.models = config.models;
-  state.webSearchAvailable = config.webSearch;
-  state.webSearch = config.webSearch && readStored(LS_WEB_SEARCH) === '1';
+  state.booting = true;
+  try {
+    const config = await fetchConfig();
+    state.models = config.models;
+    state.webSearchAvailable = config.webSearch;
+    state.webSearch = config.webSearch && readStored(LS_WEB_SEARCH) === '1';
 
-  const saved = readStored(LS_MODEL);
-  state.model = config.models.some((m) => m.alias === saved)
-    ? saved
-    : (config.models[0]?.alias ?? '');
+    const saved = readStored(LS_MODEL);
+    state.model = config.models.some((m) => m.alias === saved)
+      ? saved
+      : (config.models[0]?.alias ?? '');
 
-  let list = await fetchConversations();
-  if (list.length === 0) {
-    const legacy = await loadLegacyConversations();
-    if (legacy.length > 0) {
-      try {
-        await importConversations(legacy);
-        await clearLegacyConversations();
-        list = await fetchConversations();
-      } catch {
-        /* 迁移失败保留旧数据，下次启动再试 */
+    let list = await fetchConversations();
+    state.conversationLimitReached = list.length >= 200;
+    if (list.length === 0) {
+      const legacy = await loadLegacyConversations();
+      if (legacy.length > 0) {
+        try {
+          await importConversations(legacy);
+          await clearLegacyConversations();
+          list = await fetchConversations();
+          state.conversationLimitReached = list.length >= 200;
+        } catch {
+          /* 迁移失败保留旧数据，下次启动再试 */
+        }
       }
     }
+    state.conversations = list.map((summary) => ({
+      id: summary.id,
+      title: summary.title,
+      model: summary.model,
+      createdAt: summary.createdAt,
+      updatedAt: summary.updatedAt,
+      lastMessage: summary.lastMessage,
+      messages: [],
+      loaded: false,
+    }));
+  } finally {
+    state.booting = false;
   }
-  state.conversations = list.map((summary) => ({
-    id: summary.id,
-    title: summary.title,
-    model: summary.model,
-    createdAt: summary.createdAt,
-    updatedAt: summary.updatedAt,
-    lastMessage: summary.lastMessage,
-    messages: [],
-    loaded: false,
-  }));
 }
 
 export function newChat(): void {
@@ -289,7 +339,7 @@ async function generate(
       if (index >= 0) conversation.messages.splice(index, 1);
       state.streaming = false;
       abortCtl = null;
-      showNotice('内容已拦截，未回复');
+      showNotice('消息未发送：内容未通过站点规则', 'danger');
       return;
     }
     finish(conversation, placeholder, null);

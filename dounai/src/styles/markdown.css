@@ -1,0 +1,122 @@
+/* 消息 Markdown：两页共用。 */
+
+.dn-md {
+  font-size: var(--dn-text-body);
+  line-height: var(--dn-lh-body);
+  overflow-wrap: anywhere;
+}
+
+.dn-md > :first-child {
+  margin-top: 0;
+}
+
+.dn-md > :last-child {
+  margin-bottom: 0;
+}
+
+.dn-md p {
+  margin: 0 0 10px;
+}
+
+.dn-md ul,
+.dn-md ol {
+  margin: 4px 0 10px;
+  padding-left: 22px;
+}
+
+.dn-md li {
+  margin: 3px 0;
+}
+
+.dn-md h1,
+.dn-md h2,
+.dn-md h3,
+.dn-md h4 {
+  margin: 16px 0 8px;
+  font-size: 17px;
+}
+
+.dn-md a {
+  color: var(--dn-accent);
+  text-underline-offset: 2px;
+}
+
+.dn-md code {
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  background: var(--dn-code-bg);
+  font-family: var(--dn-font-code);
+  font-size: 13px;
+}
+
+.dn-md pre {
+  position: relative;
+  margin: 8px 0;
+  padding: 13px 14px;
+  border: 1px solid var(--dn-line);
+  border-radius: var(--dn-r-md);
+  background: var(--dn-code-bg);
+  overflow-x: auto;
+  line-height: 1.6;
+}
+
+.dn-md pre code {
+  padding: 0;
+  background: transparent;
+  font-size: 13px;
+}
+
+.dn-md .code-lang {
+  display: inline-block;
+  margin-right: 8px;
+  color: var(--dn-text-3);
+  font-size: var(--dn-text-micro);
+}
+
+.dn-md .code-copy {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  padding: 3px 9px;
+  border: 1px solid var(--dn-line);
+  border-radius: 6px;
+  background: var(--dn-panel-bg);
+  color: var(--dn-text-2);
+  font-size: var(--dn-text-micro);
+  opacity: 0;
+  transition: opacity var(--dn-dur-fast);
+}
+
+.dn-md pre:hover .code-copy,
+.dn-md .code-copy:focus-visible {
+  opacity: 1;
+}
+
+.dn-md .code-copy:hover {
+  border-color: var(--dn-accent);
+  color: var(--dn-accent);
+}
+
+.dn-md .code-copy.done {
+  border-color: var(--dn-ok);
+  color: var(--dn-ok);
+}
+
+.dn-md table {
+  width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+  font-size: var(--dn-text-small);
+}
+
+.dn-md th,
+.dn-md td {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--dn-line);
+  text-align: left;
+}
+
+.dn-md th {
+  color: var(--dn-text-2);
+  font-weight: 600;
+}

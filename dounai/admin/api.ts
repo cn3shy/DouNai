@@ -22,6 +22,13 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** 由 AppShell 注册：非登录 / 非 me 的 401 统一回登录页。 */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function req<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const init: RequestInit = {
     method: opts.method ?? 'GET',
@@ -37,6 +44,10 @@ async function req<T>(path: string, opts: { method?: string; body?: unknown } = 
     body = await res.json();
   } catch {
     /* 空响应体 */
+  }
+  // 登录失败与启动探测（me）的 401 由调用方处理，不能当成会话过期。
+  if (res.status === 401 && path !== '/admin/api/login' && path !== '/admin/api/me') {
+    unauthorizedHandler?.();
   }
   if (!res.ok) throw new ApiError(res.status, body);
   return body as T;

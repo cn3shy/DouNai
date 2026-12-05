@@ -1,5 +1,8 @@
 export type Protocol = 'openai' | 'anthropic' | 'console';
 
+/** 操作台四个顶层视图；hash 路由与门头栏共用。 */
+export type AdminView = 'threads' | 'requests' | 'usage' | 'settings';
+
 /** 请求来源（取代了旧的多 Key 体系里的 keyName） */
 export interface ThreadSource {
   /** UA 识别出的客户端名，如「Claude Code」「Cherry Studio」 */

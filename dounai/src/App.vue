@@ -1,74 +1,82 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import ChatComposer from './components/ChatComposer.vue';
-import ChatMessages from './components/ChatMessages.vue';
-import Sidebar from './components/Sidebar.vue';
-import TopBar from './components/TopBar.vue';
-import WelcomeScreen from './components/WelcomeScreen.vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import AppRail from './components/chat/AppRail.vue';
+import ChatHeader from './components/chat/ChatHeader.vue';
+import Composer from './components/chat/Composer.vue';
+import Conversation from './components/chat/Conversation.vue';
+import HistoryShelf from './components/chat/HistoryShelf.vue';
+import Toast from './components/chat/Toast.vue';
+import Welcome from './components/chat/Welcome.vue';
 import {
   currentConversation,
   deleteConversation,
-  initConversations,
   newChat,
+  notice,
+  noticeKind,
   regenerate,
   selectConversation,
   selectModel,
   send,
+  setShelfOpen,
   state,
   stop,
+  toggleShelf,
   toggleWebSearch,
 } from './store';
+import { useTheme } from './utils/theme';
+import type { PendingImage } from './types';
 
-const sidebarOpen = ref(false);
-const collapsed = ref(readCollapsed());
-const composer = ref<InstanceType<typeof ChatComposer> | null>(null);
+const { theme, cycleTheme } = useTheme();
+
+const mobile = ref(window.matchMedia('(max-width: 860px)').matches);
+const mobileShelfOpen = ref(false);
+const atBottom = ref(true);
+const composer = ref<InstanceType<typeof Composer> | null>(null);
+const conversation = ref<InstanceType<typeof Conversation> | null>(null);
+
+const shelfVisible = computed(() => (mobile.value ? mobileShelfOpen.value : state.shelfOpen));
 const hasMessages = computed(() => (currentConversation.value?.messages.length ?? 0) > 0);
 
-const LS_SIDEBAR_COLLAPSED = 'dounai.sidebarCollapsed';
+let mediaQuery: MediaQueryList | null = null;
 
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(LS_SIDEBAR_COLLAPSED) === '1';
-  } catch {
-    return false;
-  }
+function syncMobile(): void {
+  mobile.value = mediaQuery?.matches ?? false;
+  if (!mobile.value) mobileShelfOpen.value = false;
 }
 
-function setCollapsed(value: boolean): void {
-  collapsed.value = value;
-  try {
-    localStorage.setItem(LS_SIDEBAR_COLLAPSED, value ? '1' : '0');
-  } catch {
-    /* 隐私模式等场景下不可写，忽略 */
-  }
-}
-
-/** 桌面端切换侧栏收起；窄屏仍然打开抽屉。 */
 function onMenu(): void {
-  if (window.matchMedia('(max-width: 860px)').matches) sidebarOpen.value = true;
-  else setCollapsed(!collapsed.value);
+  if (mobile.value) mobileShelfOpen.value = !mobileShelfOpen.value;
+  else toggleShelf();
 }
 
-onMounted(() => {
-  void initConversations();
-  setTimeout(() => composer.value?.focus(), 100);
-});
+function closeShelf(): void {
+  if (mobile.value) mobileShelfOpen.value = false;
+  else setShelfOpen(false);
+}
 
 function onNewChat(): void {
   newChat();
-  sidebarOpen.value = false;
+  mobileShelfOpen.value = false;
 }
 
 function onSelect(id: string): void {
-  selectConversation(id);
-  sidebarOpen.value = false;
+  void selectConversation(id);
+  mobileShelfOpen.value = false;
 }
 
 function onDelete(id: string): void {
-  deleteConversation(id);
+  void deleteConversation(id);
 }
 
-async function onSend(text: string, images: import('./types').PendingImage[]): Promise<void> {
+function onScrollToBottom(): void {
+  conversation.value?.scrollToBottom();
+}
+
+function onAtBottomChange(value: boolean): void {
+  atBottom.value = value;
+}
+
+async function onSend(text: string, images: PendingImage[]): Promise<void> {
   const ok = await send(text, images);
   if (!ok) composer.value?.fill(text);
 }
@@ -76,40 +84,70 @@ async function onSend(text: string, images: import('./types').PendingImage[]): P
 function onFill(text: string): void {
   composer.value?.fill(text);
 }
+
+onMounted(() => {
+  mediaQuery = window.matchMedia('(max-width: 860px)');
+  syncMobile();
+  mediaQuery.addEventListener('change', syncMobile);
+  setTimeout(() => composer.value?.focus(), 100);
+});
+
+onBeforeUnmount(() => {
+  mediaQuery?.removeEventListener('change', syncMobile);
+});
 </script>
 
 <template>
-  <div class="app" :class="{ 'sidebar-collapsed': collapsed }">
-    <div class="backdrop" :class="{ show: sidebarOpen }" @click="sidebarOpen = false"></div>
+  <div class="dn-app-shell">
+    <a class="dn-skip-link" href="#dn-main-content">跳到对话</a>
 
-    <Sidebar
-      :conversations="state.conversations"
-      :current-id="state.currentId"
-      :open="sidebarOpen"
-      :collapsed="collapsed"
+    <AppRail
+      :shelf-open="state.shelfOpen"
+      :theme="theme"
       @new-chat="onNewChat"
-      @select="onSelect"
-      @delete="onDelete"
-      @collapse="setCollapsed(true)"
+      @toggle-shelf="toggleShelf"
+      @toggle-theme="cycleTheme"
     />
 
-    <main class="main">
-      <TopBar
+    <HistoryShelf
+      :conversations="state.conversations"
+      :current-id="state.currentId"
+      :open="shelfVisible"
+      :limit-reached="state.conversationLimitReached"
+      :booting="state.booting"
+      @select="onSelect"
+      @delete="onDelete"
+      @close="closeShelf"
+      @new-chat="onNewChat"
+    />
+
+    <div v-if="mobile && mobileShelfOpen" class="dn-scrim" @click="mobileShelfOpen = false"></div>
+
+    <main id="dn-main-content" class="dn-main" tabindex="-1">
+      <ChatHeader
         :model="state.model"
         :models="state.models"
-        @menu="onMenu"
+        :streaming="state.streaming"
+        :theme="theme"
+        :at-bottom="atBottom"
+        :has-messages="hasMessages"
         @select-model="selectModel"
+        @toggle-theme="cycleTheme"
+        @scroll-to-bottom="onScrollToBottom"
+        @open-shelf="onMenu"
       />
 
-      <WelcomeScreen v-if="!hasMessages" @fill="onFill" />
-      <ChatMessages
+      <Welcome v-if="!hasMessages" @fill="onFill" />
+      <Conversation
         v-else
+        ref="conversation"
         :messages="currentConversation?.messages ?? []"
         :streaming="state.streaming"
         @regenerate="regenerate"
+        @at-bottom-change="onAtBottomChange"
       />
 
-      <ChatComposer
+      <Composer
         ref="composer"
         :streaming="state.streaming"
         :web-search="state.webSearch"
@@ -120,35 +158,6 @@ function onFill(text: string): void {
       />
     </main>
 
-    <Transition name="toast-fade">
-      <div v-if="state.notice" class="toast">{{ state.notice }}</div>
-    </Transition>
+    <Toast :message="notice" :kind="noticeKind" />
   </div>
 </template>
-
-<style scoped>
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: 120px;
-  transform: translateX(-50%);
-  background: rgba(28, 28, 34, 0.92);
-  color: #fff;
-  padding: 8px 18px;
-  border-radius: 10px;
-  font-size: 13px;
-  z-index: 80;
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.toast-fade-enter-active,
-.toast-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.toast-fade-enter-from,
-.toast-fade-leave-to {
-  opacity: 0;
-}
-</style>

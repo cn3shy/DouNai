@@ -1,0 +1,161 @@
+/* 豆奶设计 token：DeepSeek 蓝主色，明暗双主题。 */
+
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('../assets/fonts/space-grotesk.woff2') format('woff2');
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Smiley Sans Dounai';
+  src: url('../assets/fonts/smiley-dounai.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* 颜色：DeepSeek 蓝 */
+  --dn-rail-bg: #1b2550;
+  --dn-rail-fg: #f2f5ff;
+  --dn-page-bg: #f5f7fb;
+  --dn-panel-bg: #ffffff;
+  --dn-surface-soft: #f4f6fb;
+  --dn-text-1: #1a2233;
+  --dn-text-2: #46536b;
+  --dn-text-3: #6b7890;
+  --dn-text-faint: #9aa5b8;
+  --dn-line: #e5e9f2;
+  --dn-line-strong: #c9d2e4;
+  --dn-accent: #3d58d8;
+  --dn-accent-deep: #3450c8;
+  --dn-accent-fill: #4d6bfe;
+  --dn-accent-soft: #eef2ff;
+  --dn-danger: #b4472f;
+  --dn-danger-soft: #fbece7;
+  --dn-ok: #2f7d5c;
+  --dn-code-bg: #f4f6fb;
+  --dn-overlay: rgba(10, 16, 32, 0.44);
+
+  /* 图表 */
+  --dn-chart-input: #3450c8;
+  --dn-chart-output: #4d6bfe;
+  --dn-chart-cache: #a9b7e8;
+  --dn-chart-grid: #e5e9f2;
+  --dn-chart-tick: #6b7890;
+
+  /* 字体 */
+  --dn-font-ui: 'Space Grotesk', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
+  --dn-font-brand: 'Smiley Sans Dounai', 'Space Grotesk', 'PingFang SC', 'Microsoft YaHei',
+    sans-serif;
+  --dn-font-code: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+
+  --dn-text-display: 30px;
+  --dn-text-h1: 22px;
+  --dn-text-h2: 17px;
+  --dn-text-body: 15px;
+  --dn-text-small: 13px;
+  --dn-text-micro: 11.5px;
+  --dn-text-data: 13px;
+  --dn-lh-display: 1.2;
+  --dn-lh-h1: 1.3;
+  --dn-lh-h2: 1.4;
+  --dn-lh-body: 1.75;
+  --dn-lh-small: 1.55;
+  --dn-lh-micro: 1.4;
+
+  /* 间距 / 形状 */
+  --dn-s1: 4px;
+  --dn-s2: 8px;
+  --dn-s3: 12px;
+  --dn-s4: 16px;
+  --dn-s5: 24px;
+  --dn-s6: 32px;
+  --dn-s7: 48px;
+  --dn-s8: 64px;
+  --dn-r-sm: 4px;
+  --dn-r-md: 10px;
+  --dn-r-lg: 14px;
+  --dn-r-pill: 999px;
+  --dn-shadow-popover: 0 12px 32px rgba(10, 16, 32, 0.16);
+
+  /* 布局 */
+  --dn-rail-w: 64px;
+  --dn-shelf-w: 280px;
+  --dn-topbar-h: 56px;
+  --dn-content-w: 760px;
+
+  /* 动效 */
+  --dn-dur-fast: 0.12s;
+  --dn-dur-base: 0.18s;
+  --dn-dur-shelf: 0.22s;
+  --dn-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --dn-rail-bg: #0b1126;
+    --dn-rail-fg: #edf1ff;
+    --dn-page-bg: #0e1424;
+    --dn-panel-bg: #151d33;
+    --dn-surface-soft: #1b2540;
+    --dn-text-1: #e8ecf7;
+    --dn-text-2: #afb9d1;
+    --dn-text-3: #7f8baa;
+    --dn-text-faint: #5c6886;
+    --dn-line: #26314d;
+    --dn-line-strong: #364566;
+    --dn-accent: #8fa6ff;
+    --dn-accent-deep: #3d58d8;
+    --dn-accent-fill: #4d6bfe;
+    --dn-accent-soft: #1e2a55;
+    --dn-danger: #f0a08c;
+    --dn-danger-soft: #3a241f;
+    --dn-ok: #8fc4a2;
+    --dn-code-bg: #101a30;
+    --dn-overlay: rgba(0, 0, 0, 0.58);
+    --dn-chart-input: #8fa6ff;
+    --dn-chart-output: #4d6bfe;
+    --dn-chart-cache: #c9d1e8;
+    --dn-chart-grid: #26314d;
+    --dn-chart-tick: #7f8baa;
+  }
+}
+
+:root[data-theme='dark'] {
+  --dn-rail-bg: #0b1126;
+  --dn-rail-fg: #edf1ff;
+  --dn-page-bg: #0e1424;
+  --dn-panel-bg: #151d33;
+  --dn-surface-soft: #1b2540;
+  --dn-text-1: #e8ecf7;
+  --dn-text-2: #afb9d1;
+  --dn-text-3: #7f8baa;
+  --dn-text-faint: #5c6886;
+  --dn-line: #26314d;
+  --dn-line-strong: #364566;
+  --dn-accent: #8fa6ff;
+  --dn-accent-deep: #3d58d8;
+  --dn-accent-fill: #4d6bfe;
+  --dn-accent-soft: #1e2a55;
+  --dn-danger: #f0a08c;
+  --dn-danger-soft: #3a241f;
+  --dn-ok: #8fc4a2;
+  --dn-code-bg: #101a30;
+  --dn-overlay: rgba(0, 0, 0, 0.58);
+  --dn-chart-input: #8fa6ff;
+  --dn-chart-output: #4d6bfe;
+  --dn-chart-cache: #c9d1e8;
+  --dn-chart-grid: #26314d;
+  --dn-chart-tick: #7f8baa;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
