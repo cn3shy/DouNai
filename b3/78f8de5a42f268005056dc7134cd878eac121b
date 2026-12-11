@@ -1,0 +1,14 @@
+.github/workflows/build.yml
+  h_1402c17f9baf5b 1-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b378f8de5a42f268005056dc7134cd878eac121b",
+  "prompts": {},
+  "humans": {
+    "h_1402c17f9baf5b": {
+      "author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
