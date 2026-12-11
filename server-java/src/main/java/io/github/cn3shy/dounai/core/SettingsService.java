@@ -42,22 +42,31 @@ public class SettingsService {
     }
 
     public String getSetting(String key) {
-        List<String> rows = jdbc.query("SELECT value FROM settings WHERE key = ?",
+        List<String> rows = jdbc.query("SELECT `value` FROM settings WHERE `key` = ?",
                 (rs, i) -> rs.getString(1), key);
         return rows.isEmpty() ? null : rows.get(0);
     }
 
     public void setSetting(String key, String value) {
-        jdbc.update("INSERT INTO settings (key, value) VALUES (?, ?) "
-                + "ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
+        boolean exists = jdbc.queryForObject("SELECT COUNT(*) FROM settings WHERE `key` = ?",
+                Integer.class, key) > 0;
+        if (exists) {
+            jdbc.update("UPDATE settings SET `value` = ? WHERE `key` = ?", value, key);
+        } else {
+            jdbc.update("INSERT INTO settings (`key`, `value`) VALUES (?, ?)", key, value);
+        }
     }
 
     /** 首次启动播种默认值；已有值不覆盖。 */
     public void initSettings(long defaultTimeoutMs) {
-        jdbc.update("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
-                DEFAULT_TIMEOUT_MS, String.valueOf(defaultTimeoutMs));
-        jdbc.update("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
-                PAGE_RATE_LIMIT, String.valueOf(DEFAULT_PAGE_RATE_LIMIT));
+        if (getSetting(DEFAULT_TIMEOUT_MS) == null) {
+            jdbc.update("INSERT INTO settings (`key`, `value`) VALUES (?, ?)",
+                    DEFAULT_TIMEOUT_MS, String.valueOf(defaultTimeoutMs));
+        }
+        if (getSetting(PAGE_RATE_LIMIT) == null) {
+            jdbc.update("INSERT INTO settings (`key`, `value`) VALUES (?, ?)",
+                    PAGE_RATE_LIMIT, String.valueOf(DEFAULT_PAGE_RATE_LIMIT));
+        }
     }
 
     public long getDefaultTimeoutMs() {

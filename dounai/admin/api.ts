@@ -1,3 +1,4 @@
+import { API_BASE } from '../src/api';
 import type {
   ModelPrice,
   ModelPriceInput,
@@ -32,13 +33,14 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
 async function req<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const init: RequestInit = {
     method: opts.method ?? 'GET',
-    credentials: 'same-origin',
+    // 前后端分离时管理会话 Cookie 需跨站携带；同源/代理场景下行为不变
+    credentials: 'include',
   };
   if (opts.body !== undefined) {
     init.headers = { 'content-type': 'application/json' };
     init.body = JSON.stringify(opts.body);
   }
-  const res = await fetch(path, init);
+  const res = await fetch(`${API_BASE}${path}`, init);
   let body: unknown = undefined;
   try {
     body = await res.json();

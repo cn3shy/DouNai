@@ -11,14 +11,15 @@ spring:
   jackson:
     default-property-inclusion: always
   datasource:
-    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/dounai}
+    # MySQL 8+；本机自建实例默认连 127.0.0.1:3306/dounai，可用 DB_URL 整体覆盖
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/dounai?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${DB_USER:dounai}
     password: ${DB_PASSWORD:}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
       minimum-idle: ${DB_POOL_MIN_IDLE:2}
       connection-timeout: 5000
-      pool-name: dounai-pg
+      pool-name: dounai-mysql
 
 mybatis-plus:
   configuration:
@@ -51,6 +52,12 @@ dounai:
   new-thread-window-ms: ${NEW_THREAD_WINDOW_MS:60000}
   # TLS 开启时额外监听的明文口：只服务 /healthz、ACME 验证、308 跳转和进程内自调用；0 = 不开
   http-port: ${HTTP_PORT:0}
+  # 前后端分离部署：逗号分隔的前端来源白名单（如 https://dounai.example.com）。
+  # 设置后接口跨域响应带 Access-Control-Allow-Credentials，Cookie 可跨站携带；留空 = 允许任意来源但不带凭证
+  cors-allowed-origins: ${DOUNAI_CORS_ALLOWED_ORIGINS:}
+  # 设备/管理 Cookie 的 SameSite：默认 Lax（前端与 API 同站部署）；
+  # 前端与 API 跨站部署时设 None（要求两端都走 HTTPS）
+  cookie-same-site: ${DOUNAI_COOKIE_SAMESITE:Lax}
   page:
     caller: ${DOUNAI_PAGE_CALLER:豆奶}
     system-prompt: ${DOUNAI_PAGE_SYSTEM_PROMPT:}

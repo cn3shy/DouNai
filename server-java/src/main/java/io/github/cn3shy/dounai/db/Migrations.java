@@ -12,12 +12,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * PostgreSQL 基线迁移。SQLite 版本的历史迁移不再回放：
- * 旧的 SQLite 数据由 {@link SqliteImporter} 一次性导入到本 schema。
+ * MySQL 8+ 基线迁移：启动时自动建表（幂等，按 schema_version 记录进度）。
+ * 前后端分离 / 换库起点，SQLite / PostgreSQL 历史数据不再迁移。
  */
 @Component
 public class Migrations {
-    public static final int SCHEMA_VERSION = 8;
+    public static final int SCHEMA_VERSION = 1;
 
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
@@ -30,7 +30,7 @@ public class Migrations {
     public void migrate() {
         try (Connection conn = dataSource.getConnection()) {
             try (Statement st = conn.createStatement()) {
-                st.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)");
+                st.execute("CREATE TABLE IF NOT EXISTS schema_version (version INT NOT NULL)");
             }
 
             int current = 0;
@@ -40,6 +40,7 @@ public class Migrations {
             }
 
             if (current < MIGRATIONS.length) {
+                // MySQL 的 DDL 会隐式提交，事务只保证版本号写入的原子性
                 conn.setAutoCommit(false);
                 try (Statement st = conn.createStatement()) {
                     for (int i = current; i < MIGRATIONS.length; i++) {
@@ -79,166 +80,143 @@ public class Migrations {
     }
 
     static final String[] MIGRATIONS = {
+            // v1：MySQL 基线。时间戳一律用 epoch 毫秒（BIGINT），不依赖数据库时区。
+            // 长文本（消息正文 / 请求快照 / 图片 data URI）用 LONGTEXT；seq 为自增稳定排序键。
             """
             CREATE TABLE IF NOT EXISTS threads (
-              seq                BIGSERIAL UNIQUE,
-              id                 TEXT PRIMARY KEY,
-              title              TEXT NOT NULL DEFAULT '',
-              protocol           TEXT NOT NULL,
-              model              TEXT NOT NULL DEFAULT '',
-              fingerprint        TEXT NOT NULL DEFAULT '',
-              source_ip          TEXT NOT NULL DEFAULT '',
-              source_ua          TEXT NOT NULL DEFAULT '',
-              source_client      TEXT NOT NULL DEFAULT '',
-              source_fingerprint TEXT NOT NULL DEFAULT '',
-              blacklisted        INTEGER NOT NULL DEFAULT 0,
+              seq                BIGINT AUTO_INCREMENT,
+              id                 VARCHAR(64) NOT NULL,
+              title              VARCHAR(255) NOT NULL DEFAULT '',
+              protocol           VARCHAR(16) NOT NULL,
+              model              VARCHAR(255) NOT NULL DEFAULT '',
+              fingerprint        VARCHAR(64) NOT NULL DEFAULT '',
+              source_ip          VARCHAR(64) NOT NULL DEFAULT '',
+              source_ua          VARCHAR(512) NOT NULL DEFAULT '',
+              source_client      VARCHAR(128) NOT NULL DEFAULT '',
+              source_fingerprint VARCHAR(64) NOT NULL DEFAULT '',
+              blacklisted        TINYINT NOT NULL DEFAULT 0,
+              origin             VARCHAR(16) NOT NULL DEFAULT 'gateway',
               created_at         BIGINT NOT NULL,
-              updated_at         BIGINT NOT NULL
-            );
+              updated_at         BIGINT NOT NULL,
+              PRIMARY KEY (id),
+              UNIQUE KEY uk_threads_seq (seq),
+              KEY idx_threads_source (source_fingerprint, updated_at),
+              KEY idx_threads_blacklisted (blacklisted)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
             CREATE TABLE IF NOT EXISTS messages (
-              seq        BIGSERIAL UNIQUE,
-              id         TEXT PRIMARY KEY,
-              thread_id  TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-              role       TEXT NOT NULL,
-              content    TEXT NOT NULL,
-              source     TEXT NOT NULL,
-              job_id     TEXT,
-              created_at BIGINT NOT NULL
-            );
+              seq        BIGINT AUTO_INCREMENT,
+              id         VARCHAR(64) NOT NULL,
+              thread_id  VARCHAR(64) NOT NULL,
+              role       VARCHAR(16) NOT NULL,
+              content    LONGTEXT NOT NULL,
+              source     VARCHAR(32) NOT NULL,
+              job_id     VARCHAR(64) NULL,
+              created_at BIGINT NOT NULL,
+              PRIMARY KEY (id),
+              UNIQUE KEY uk_messages_seq (seq),
+              KEY idx_messages_thread (thread_id),
+              CONSTRAINT fk_messages_thread FOREIGN KEY (thread_id) REFERENCES threads (id) ON DELETE CASCADE
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
             CREATE TABLE IF NOT EXISTS jobs (
-              id              TEXT PRIMARY KEY,
-              thread_id       TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-              protocol        TEXT NOT NULL,
-              mode            TEXT NOT NULL,
-              status          TEXT NOT NULL,
-              request_json    TEXT NOT NULL,
-              reply_content   TEXT,
-              deadline_at     BIGINT NOT NULL,
-              created_at      BIGINT NOT NULL,
-              replied_at      BIGINT,
-              via             TEXT,
-              provider_id     TEXT,
-              forward_error   TEXT,
-              forward_error_at BIGINT
-            );
+              id                VARCHAR(64) NOT NULL,
+              thread_id         VARCHAR(64) NOT NULL,
+              protocol          VARCHAR(16) NOT NULL,
+              mode              VARCHAR(16) NOT NULL,
+              status            VARCHAR(16) NOT NULL,
+              request_json      LONGTEXT NOT NULL,
+              reply_content     LONGTEXT NULL,
+              deadline_at       BIGINT NOT NULL,
+              created_at        BIGINT NOT NULL,
+              replied_at        BIGINT NULL,
+              via               VARCHAR(128) NULL,
+              provider_id       VARCHAR(64) NULL,
+              forward_error     TEXT NULL,
+              forward_error_at  BIGINT NULL,
+              model             VARCHAR(255) NULL,
+              input_tokens      BIGINT NULL,
+              output_tokens     BIGINT NULL,
+              cache_read_tokens BIGINT NULL,
+              token_source      VARCHAR(32) NULL,
+              PRIMARY KEY (id),
+              KEY idx_jobs_thread (thread_id),
+              KEY idx_jobs_status (status),
+              KEY idx_jobs_created (created_at DESC),
+              KEY idx_jobs_protocol_status (protocol, status),
+              CONSTRAINT fk_jobs_thread FOREIGN KEY (thread_id) REFERENCES threads (id) ON DELETE CASCADE
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
             CREATE TABLE IF NOT EXISTS settings (
-              key   TEXT PRIMARY KEY,
-              value TEXT NOT NULL
-            );
+              `key`   VARCHAR(64) NOT NULL,
+              `value` MEDIUMTEXT NOT NULL,
+              PRIMARY KEY (`key`)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
             CREATE TABLE IF NOT EXISTS providers (
-              seq        BIGSERIAL UNIQUE,
-              id         TEXT PRIMARY KEY,
-              name       TEXT NOT NULL UNIQUE,
-              base_url   TEXT NOT NULL,
-              api_key    TEXT NOT NULL,
-              model      TEXT NOT NULL,
-              created_at BIGINT NOT NULL,
-              updated_at BIGINT NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_threads_source      ON threads(source_fingerprint, updated_at);
-            CREATE INDEX IF NOT EXISTS idx_threads_blacklisted ON threads(blacklisted);
-            CREATE INDEX IF NOT EXISTS idx_messages_thread     ON messages(thread_id);
-            CREATE INDEX IF NOT EXISTS idx_jobs_thread         ON jobs(thread_id);
-            CREATE INDEX IF NOT EXISTS idx_jobs_status         ON jobs(status);
-            """,
-
-            """
-            CREATE INDEX IF NOT EXISTS idx_jobs_created         ON jobs(created_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_jobs_protocol_status ON jobs(protocol, status);
-            """,
-
-            // v3：用量采集 —— jobs 记录 token 消耗与计费模型；model_prices 为可配置模型单价表。
-            // 旧数据的 token 字段保持 NULL，用量统计自动不计入。
-            """
-            ALTER TABLE jobs ADD COLUMN model TEXT;
-            ALTER TABLE jobs ADD COLUMN input_tokens BIGINT;
-            ALTER TABLE jobs ADD COLUMN output_tokens BIGINT;
-            ALTER TABLE jobs ADD COLUMN cache_read_tokens BIGINT;
-            ALTER TABLE jobs ADD COLUMN token_source TEXT;
+              seq          BIGINT AUTO_INCREMENT,
+              id           VARCHAR(64) NOT NULL,
+              name         VARCHAR(255) NOT NULL,
+              base_url     VARCHAR(512) NOT NULL,
+              api_key      VARCHAR(512) NOT NULL,
+              model        VARCHAR(255) NOT NULL,
+              page_visible TINYINT NOT NULL DEFAULT 1,
+              display_name VARCHAR(255) NOT NULL DEFAULT '',
+              created_at   BIGINT NOT NULL,
+              updated_at   BIGINT NOT NULL,
+              PRIMARY KEY (id),
+              UNIQUE KEY uk_providers_seq (seq),
+              UNIQUE KEY uk_providers_name (name)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
             CREATE TABLE IF NOT EXISTS model_prices (
-              seq              BIGSERIAL UNIQUE,
-              id               TEXT PRIMARY KEY,
-              model            TEXT NOT NULL UNIQUE,
-              input_per_m      NUMERIC NOT NULL,
-              output_per_m     NUMERIC NOT NULL,
-              cache_read_per_m NUMERIC NOT NULL,
-              currency         TEXT NOT NULL DEFAULT 'CNY',
+              seq              BIGINT AUTO_INCREMENT,
+              id               VARCHAR(64) NOT NULL,
+              model            VARCHAR(255) NOT NULL,
+              input_per_m      DECIMAL(20, 6) NOT NULL,
+              output_per_m     DECIMAL(20, 6) NOT NULL,
+              cache_read_per_m DECIMAL(20, 6) NOT NULL,
+              currency         VARCHAR(8) NOT NULL DEFAULT 'CNY',
               created_at       BIGINT NOT NULL,
-              updated_at       BIGINT NOT NULL
-            );
-            """,
+              updated_at       BIGINT NOT NULL,
+              PRIMARY KEY (id),
+              UNIQUE KEY uk_model_prices_seq (seq),
+              UNIQUE KEY uk_model_prices_model (model)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
-            // v4：人工回复下线，豆奶页直连厂商。
-            // providers.page_visible：该厂商是否对豆奶页开放（公开别名）。默认 1 让存量部署升级后
-            // 行为不中断；紧接着把"当前自动转发厂商"之外的厂商置 0，避免升级后一次性公开所有历史厂商。
-            // settings.auto_forward_provider_id 原地改义为"默认厂商"（键名不变，存量配置直接沿用）；
-            // auto_forward_enabled / model_name 随人工转发一起废弃。
-            """
-            ALTER TABLE providers ADD COLUMN page_visible INTEGER NOT NULL DEFAULT 1;
-
-            UPDATE providers SET page_visible = 0
-            WHERE NOT EXISTS (
-              SELECT 1 FROM settings
-              WHERE settings.key = 'auto_forward_provider_id' AND settings.value = providers.id
-            );
-
-            DELETE FROM settings WHERE key IN ('auto_forward_enabled', 'model_name');
-            """,
-
-            // v5：豆奶页会话上服务端（匿名设备标识隔离，不做账号体系）。
-            // images 存 data URI 的 JSON 数组；reasoning 存思考过程，刷新后仍可折叠展示。
-            """
             CREATE TABLE IF NOT EXISTS conversations (
-              id         TEXT PRIMARY KEY,
-              device_id  TEXT NOT NULL,
-              title      TEXT NOT NULL DEFAULT '',
-              model      TEXT NOT NULL DEFAULT '',
+              id         VARCHAR(64) NOT NULL,
+              device_id  VARCHAR(64) NOT NULL,
+              title      VARCHAR(512) NOT NULL DEFAULT '',
+              model      VARCHAR(255) NOT NULL DEFAULT '',
               created_at BIGINT NOT NULL,
-              updated_at BIGINT NOT NULL
-            );
+              updated_at BIGINT NOT NULL,
+              PRIMARY KEY (id),
+              KEY idx_conversations_device (device_id, updated_at DESC)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
             CREATE TABLE IF NOT EXISTS conversation_messages (
-              seq             BIGSERIAL UNIQUE,
-              id              TEXT PRIMARY KEY,
-              conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-              role            TEXT NOT NULL,
-              content         TEXT NOT NULL,
-              reasoning       TEXT NOT NULL DEFAULT '',
-              images          TEXT NOT NULL DEFAULT '[]',
-              created_at      BIGINT NOT NULL
-            );
+              seq             BIGINT AUTO_INCREMENT,
+              id              VARCHAR(64) NOT NULL,
+              conversation_id VARCHAR(64) NOT NULL,
+              role            VARCHAR(16) NOT NULL,
+              content         LONGTEXT NOT NULL,
+              reasoning       LONGTEXT NOT NULL,
+              images          LONGTEXT NOT NULL,
+              created_at      BIGINT NOT NULL,
+              PRIMARY KEY (id),
+              UNIQUE KEY uk_conversation_messages_seq (seq),
+              KEY idx_conversation_messages_conv (conversation_id, created_at, seq),
+              CONSTRAINT fk_conversation_messages_conv
+                FOREIGN KEY (conversation_id) REFERENCES conversations (id) ON DELETE CASCADE
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
-            CREATE INDEX IF NOT EXISTS idx_conversations_device
-              ON conversations(device_id, updated_at DESC);
-            CREATE INDEX IF NOT EXISTS idx_conversation_messages_conv
-              ON conversation_messages(conversation_id, created_at, seq);
-            """,
-
-            // v6：长期记忆（按匿名设备标识隔离，跨会话注入 system prompt）
-            """
             CREATE TABLE IF NOT EXISTS device_memory (
-              device_id  TEXT PRIMARY KEY,
-              profile    TEXT NOT NULL DEFAULT '',
-              updated_at BIGINT NOT NULL
-            );
-            """,
-
-            // v7：厂商前端展示名。留空时回落到公开别名；不参与路由。
-            """
-            ALTER TABLE providers ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
-            """,
-
-            // v8：会话来源（豆奶页 / 网关），供操作台单页工作区筛选。
-            // 存量豆奶会话按默认来源名回填；之后由 DounaiController 写入 page。
-            """
-            ALTER TABLE threads ADD COLUMN origin TEXT NOT NULL DEFAULT 'gateway';
-            UPDATE threads SET origin = 'page' WHERE source_client = '豆奶';
+              device_id  VARCHAR(64) NOT NULL,
+              profile    LONGTEXT NOT NULL,
+              updated_at BIGINT NOT NULL,
+              PRIMARY KEY (device_id)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
             """,
     };
 }

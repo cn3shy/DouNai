@@ -226,10 +226,12 @@ public class ThreadStore {
     }
 
     public void linkLatestUserMessageToJob(String threadId, String jobId) {
+        // MySQL 不允许 UPDATE 的目标表直接出现在子查询里，套一层派生表绕开（ERROR 1093）
         jdbc.update("""
                 UPDATE messages SET job_id = ?
-                WHERE id = (SELECT id FROM messages WHERE thread_id = ? AND role = 'user' AND job_id IS NULL
-                            ORDER BY created_at DESC, seq DESC LIMIT 1)
+                WHERE id = (SELECT id FROM (
+                            SELECT id FROM messages WHERE thread_id = ? AND role = 'user' AND job_id IS NULL
+                            ORDER BY created_at DESC, seq DESC LIMIT 1) t)
                 """, jobId, threadId);
     }
 

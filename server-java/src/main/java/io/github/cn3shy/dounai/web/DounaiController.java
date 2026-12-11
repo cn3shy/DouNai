@@ -126,7 +126,7 @@ public class DounaiController {
 
     @GetMapping("/api/conversations")
     public ResponseEntity<?> listConversations(HttpServletRequest request, HttpServletResponse response) {
-        String deviceId = DeviceIdentity.ensure(request, response);
+        String deviceId = DeviceIdentity.ensure(request, response, properties.cookieSameSiteOrLax());
         response.setHeader("Cache-Control", "no-store");
         List<Map<String, Object>> list = new ArrayList<>();
         for (ConversationStore.ConversationSummary summary : conversations.list(deviceId)) {
@@ -146,7 +146,7 @@ public class DounaiController {
     @GetMapping("/api/conversations/{id}")
     public ResponseEntity<?> getConversation(@PathVariable String id,
                                              HttpServletRequest request, HttpServletResponse response) {
-        String deviceId = DeviceIdentity.ensure(request, response);
+        String deviceId = DeviceIdentity.ensure(request, response, properties.cookieSameSiteOrLax());
         ConversationStore.Conversation conversation = conversations.get(deviceId, id);
         if (conversation == null) return ResponseEntity.status(404).body(error("会话不存在"));
 
@@ -173,7 +173,7 @@ public class DounaiController {
     @DeleteMapping("/api/conversations/{id}")
     public ResponseEntity<?> deleteConversation(@PathVariable String id,
                                                 HttpServletRequest request, HttpServletResponse response) {
-        String deviceId = DeviceIdentity.ensure(request, response);
+        String deviceId = DeviceIdentity.ensure(request, response, properties.cookieSameSiteOrLax());
         if (!conversations.delete(deviceId, id)) {
             return ResponseEntity.status(404).body(error("会话不存在"));
         }
@@ -184,7 +184,7 @@ public class DounaiController {
     @PostMapping("/api/conversations/import")
     public ResponseEntity<?> importConversations(@RequestBody(required = false) byte[] rawBody,
                                                  HttpServletRequest request, HttpServletResponse response) {
-        String deviceId = DeviceIdentity.ensure(request, response);
+        String deviceId = DeviceIdentity.ensure(request, response, properties.cookieSameSiteOrLax());
         JsonNode body = Json.tryParse(Json.utf8(rawBody));
         JsonNode listNode = body == null ? null : body.get("conversations");
         if (listNode == null || !listNode.isArray()) {
@@ -290,7 +290,7 @@ public class DounaiController {
             return;
         }
 
-        String deviceId = DeviceIdentity.ensure(request, response);
+        String deviceId = DeviceIdentity.ensure(request, response, properties.cookieSameSiteOrLax());
 
         // 会话：带 id 且属于本设备则沿用，否则新建（静默忽略别人的 id）
         ConversationStore.Conversation conversation = conversationId.isEmpty()

@@ -1,3 +1,11 @@
+/**
+ * 后端 API 地址：前后端分离部署时构建注入 VITE_API_BASE_URL（如 https://api.example.com），
+ * 默认空串 = 同源相对路径（开发期走 vite 代理，或前端静态服务自带反代）。
+ */
+export const API_BASE = (((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '')
+  .trim()
+  .replace(/\/+$/, ''));
+
 export interface ModelOption {
   alias: string;
   label: string;
@@ -47,11 +55,12 @@ export async function streamChat(
   if (request.regenerate) body.regenerate = true;
   if (request.webSearch) body.web_search = true;
 
-  const response = await fetch('/api/chat', {
+  const response = await fetch(`${API_BASE}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal,
+    credentials: 'include',
   });
 
   const conversationId = response.headers.get('X-Dounai-Conversation') ?? '';
@@ -158,7 +167,7 @@ export async function streamChat(
 
 export async function fetchConfig(): Promise<AppConfig> {
   try {
-    const response = await fetch('/api/config');
+    const response = await fetch(`${API_BASE}/api/config`);
     if (!response.ok) return { models: [], webSearch: false };
     const body = (await response.json()) as { models?: unknown; webSearch?: unknown };
     const models: ModelOption[] = [];
@@ -223,7 +232,8 @@ async function json<T>(response: Response): Promise<T> {
 
 export async function fetchConversations(): Promise<ConversationSummary[]> {
   try {
-    const body = await json<{ conversations?: ConversationSummary[] }>(await fetch('/api/conversations'));
+    const body = await json<{ conversations?: ConversationSummary[] }>(
+      await fetch(`${API_BASE}/api/conversations`, { credentials: 'include' }));
     return Array.isArray(body.conversations) ? body.conversations : [];
   } catch {
     return [];
@@ -231,12 +241,15 @@ export async function fetchConversations(): Promise<ConversationSummary[]> {
 }
 
 export async function fetchConversation(id: string): Promise<ConversationDetail> {
-  return json<ConversationDetail>(await fetch(`/api/conversations/${encodeURIComponent(id)}`));
+  return json<ConversationDetail>(await fetch(`${API_BASE}/api/conversations/${encodeURIComponent(id)}`, {
+    credentials: 'include',
+  }));
 }
 
 export async function deleteConversationApi(id: string): Promise<void> {
-  await json<{ ok: boolean }>(await fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+  await json<{ ok: boolean }>(await fetch(`${API_BASE}/api/conversations/${encodeURIComponent(id)}`, {
     method: 'DELETE',
+    credentials: 'include',
   }));
 }
 
@@ -244,10 +257,11 @@ export async function deleteConversationApi(id: string): Promise<void> {
 export async function importConversations(
   conversations: Array<{ title: string; createdAt: number; messages: Array<{ role: string; content: string; images: string[] }> }>,
 ): Promise<number> {
-  const body = await json<{ imported?: number }>(await fetch('/api/conversations/import', {
+  const body = await json<{ imported?: number }>(await fetch(`${API_BASE}/api/conversations/import`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ conversations }),
+    credentials: 'include',
   }));
   return typeof body.imported === 'number' ? body.imported : 0;
 }

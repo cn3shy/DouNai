@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import io.github.cn3shy.dounai.config.DounaiProperties;
 import io.github.cn3shy.dounai.core.HttpUtil;
 import io.github.cn3shy.dounai.core.Json;
 import io.github.cn3shy.dounai.core.ModelPriceStore;
@@ -53,10 +54,12 @@ public class AdminController {
     private final ProviderClient providerClient;
     private final SessionStore sessions;
     private final ModelPriceStore modelPrices;
+    private final DounaiProperties properties;
 
     public AdminController(JdbcTemplate jdbc, SettingsService settings, ThreadStore threads,
                            ProviderStore providers, ProviderClient providerClient,
-                           SessionStore sessions, ModelPriceStore modelPrices) {
+                           SessionStore sessions, ModelPriceStore modelPrices,
+                           DounaiProperties properties) {
         this.jdbc = jdbc;
         this.settings = settings;
         this.threads = threads;
@@ -64,6 +67,7 @@ public class AdminController {
         this.providerClient = providerClient;
         this.sessions = sessions;
         this.modelPrices = modelPrices;
+        this.properties = properties;
     }
 
     // ---- 登录 ----
@@ -82,12 +86,13 @@ public class AdminController {
         }
         sessions.resetFailures(ip);
         String token = sessions.create();
+        String sameSite = properties.cookieSameSiteOrLax();
         var cookie = org.springframework.http.ResponseCookie.from(SessionStore.SESSION_COOKIE, token)
                 .path("/")
                 .httpOnly(true)
-                .sameSite("Lax")
+                .sameSite(sameSite)
                 .maxAge(java.time.Duration.ofDays(7))
-                .secure(HttpUtil.isHttps(request))
+                .secure(HttpUtil.isHttps(request) || "None".equals(sameSite))
                 .build();
         response.addHeader(org.springframework.http.HttpHeaders.SET_COOKIE, cookie.toString());
         return ResponseEntity.ok(Map.of("ok", true));
@@ -96,11 +101,13 @@ public class AdminController {
     @PostMapping("/admin/api/logout")
     public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse response) {
         sessions.destroy(AdminAuthInterceptor.sessionToken(request));
+        String sameSite = properties.cookieSameSiteOrLax();
         var cookie = org.springframework.http.ResponseCookie.from(SessionStore.SESSION_COOKIE, "")
                 .path("/")
                 .httpOnly(true)
-                .sameSite("Lax")
+                .sameSite(sameSite)
                 .maxAge(0)
+                .secure(HttpUtil.isHttps(request) || "None".equals(sameSite))
                 .build();
         response.addHeader(org.springframework.http.HttpHeaders.SET_COOKIE, cookie.toString());
         return ResponseEntity.ok(Map.of("ok", true));
@@ -304,7 +311,7 @@ public class AdminController {
             args.add(protocol.trim());
         }
         if (q != null && !q.isBlank()) {
-            where.append(" AND (j.request_json ILIKE ? OR t.title ILIKE ?)");
+            where.append(" AND (j.request_json LIKE ? OR t.title LIKE ?)");
             String like = "%" + q.trim() + "%";
             args.add(like);
             args.add(like);
@@ -770,7 +777,7 @@ public class AdminController {
                 "COALESCE(NULLIF(t.source_client, ''), '未知来源')", args);
 
         List<Map<String, Object>> daily = jdbc.queryForList("""
-                SELECT to_char(to_timestamp(j.created_at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+                SELECT DATE_FORMAT(TIMESTAMPADD(SECOND, j.created_at DIV 1000, DATE '1970-01-01'), '%Y-%m-%d') AS day,
                        COUNT(*) AS requests,
                        COALESCE(SUM(j.input_tokens), 0) AS input_tokens,
                        COALESCE(SUM(j.output_tokens), 0) AS output_tokens,

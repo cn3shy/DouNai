@@ -14,7 +14,8 @@ public record DounaiProperties(
         long ssePingMs,
         long hubPingMs,
         long typewriterTickMs,
-        Page page) {
+        Page page,
+        String cookieSameSite) {
 
     /**
      * 豆奶聊天页站点：前端页面 + 同源 /api/chat。单进程单端口，不再有独立监听。
@@ -46,5 +47,14 @@ public record DounaiProperties(
 
     public String modelNameOr(String fallback) {
         return modelName == null || modelName.isBlank() ? fallback : modelName;
+    }
+
+    /** Cookie SameSite：合法值 Lax / Strict / None；None 用于前端跨站部署（要求 HTTPS）。 */
+    public String cookieSameSiteOrLax() {
+        String value = cookieSameSite == null ? "" : cookieSameSite.trim();
+        if (value.equalsIgnoreCase("None") || value.equalsIgnoreCase("Strict")) {
+            return value.substring(0, 1).toUpperCase() + value.substring(1).toLowerCase();
+        }
+        return "Lax";
     }
 }

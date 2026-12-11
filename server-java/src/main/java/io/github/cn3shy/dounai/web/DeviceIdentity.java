@@ -25,21 +25,30 @@ public final class DeviceIdentity {
     private DeviceIdentity() {
     }
 
-    /** 读取设备标识；没有或非法时生成一个并写回响应 Cookie。 */
-    public static String ensure(HttpServletRequest request, HttpServletResponse response) {
+    /** 读取设备标识；没有或非法时生成一个并写回响应 Cookie。sameSite 取 Lax/Strict/None。 */
+    public static String ensure(HttpServletRequest request, HttpServletResponse response, String sameSite) {
         String existing = current(request);
         if (existing != null) return existing;
 
+        String effectiveSameSite = normalizeSameSite(sameSite);
         String id = java.util.UUID.randomUUID().toString();
         ResponseCookie cookie = ResponseCookie.from(COOKIE, id)
                 .path("/")
                 .httpOnly(true)
-                .sameSite("Lax")
+                .sameSite(effectiveSameSite)
                 .maxAge(MAX_AGE)
-                .secure(HttpUtil.isHttps(request))
+                .secure(HttpUtil.isHttps(request) || "None".equals(effectiveSameSite))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
         return id;
+    }
+
+    private static String normalizeSameSite(String value) {
+        String normalized = value == null ? "" : value.trim();
+        if (normalized.equalsIgnoreCase("None") || normalized.equalsIgnoreCase("Strict")) {
+            return normalized.substring(0, 1).toUpperCase() + normalized.substring(1).toLowerCase();
+        }
+        return "Lax";
     }
 
     /** 只读当前设备标识；没有或非法返回 null（不写 Cookie）。 */

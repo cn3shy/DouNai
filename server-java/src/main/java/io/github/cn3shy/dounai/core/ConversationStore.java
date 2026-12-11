@@ -118,11 +118,13 @@ public class ConversationStore {
 
     /** 重新生成前清掉末尾的 assistant 消息（可能有多条，例如连续重试）。 */
     public void deleteTrailingAssistant(String conversationId) {
+        // MySQL 不允许 DELETE 的目标表直接出现在子查询里，套一层派生表绕开（ERROR 1093）
         jdbc.update("""
                 DELETE FROM conversation_messages
                 WHERE conversation_id = ? AND role = 'assistant'
-                  AND seq > (SELECT COALESCE(MAX(seq), 0) FROM conversation_messages
-                             WHERE conversation_id = ? AND role = 'user')
+                  AND seq > (SELECT m FROM (
+                             SELECT COALESCE(MAX(seq), 0) AS m FROM conversation_messages
+                             WHERE conversation_id = ? AND role = 'user') t)
                 """, conversationId, conversationId);
     }
 

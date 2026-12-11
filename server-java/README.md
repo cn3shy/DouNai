@@ -1,6 +1,6 @@
 # Dounai · Spring Boot 后端
 
-JDK 21 / Spring Boot 3.5 实现。单进程全栈：同一个 jar 同时托管豆奶聊天页、操作台和 OpenAI / Anthropic 双协议网关，原生 TLS，不依赖任何反向代理。
+JDK 21 / Spring Boot 3.5 实现。前后端分离：后端只提供 API（网关 + 操作台 + 豆奶页接口），原生 TLS；前端产物由独立静态服务托管，MySQL 8+ 存储。
 
 ## 端口
 
@@ -15,27 +15,26 @@ JDK 21 / Spring Boot 3.5 实现。单进程全栈：同一个 jar 同时托管�
 
 - Java 21（虚拟线程）
 - Spring Boot 3.5 / Spring MVC
-- PostgreSQL 14+（`postgresql` JDBC + HikariCP 连接池）
+- MySQL 8+（`mysql-connector-j` + HikariCP 连接池）
 - `java.net.http.HttpClient` 调用 OpenAI 兼容上游
 - BouncyCastle SCrypt（管理员密码哈希）
-- JUnit 5 + Spring Boot Test（embedded PostgreSQL，无需 Docker）
+- JUnit 5 + Spring Boot Test（数据库集成测试暂不针对 MySQL 跑，仅保留无 DB 依赖的单元测试）
 
 ## 构建与测试
 
 ```bash
-pnpm -C ../dounai build       # 可选：先构建前端，mvn 会把它打进 jar
-mvn test                      # 全部用例；自动启动 embedded PostgreSQL
-mvn -DskipTests package       # 产物 target/dounai-server.jar
+mvn test                      # 单元测试（不依赖数据库）
+mvn -DskipTests package       # 产物 target/dounai-server.jar（纯 API，不含前端）
 ```
 
-`pom.xml` 把 `${project.basedir}/../dounai/dist` 作为额外资源目录打进 jar（`classpath:dounai/dist/**`）。运行期 `web/FrontendAssets` 优先读工作目录下的 `dounai/dist`（存在即覆盖，前端单独更新不必重打包），否则回落到 classpath 副本。
+前端在 `../dounai` 独立构建与部署，与后端通过 HTTP API 交互（同源反代零配置；跨站部署配置 `DOUNAI_CORS_ALLOWED_ORIGINS`）。
 
 ## 运行
 
 ```bash
 java -jar target/dounai-server.jar
-# 豆奶  http://localhost:8088        （TLS 开启时 https://localhost:8443）
-# 操作台 http://localhost:8088/admin
+# API    http://localhost:8088         （TLS 开启时 https://localhost:8443）
+# 前端    dounai/dist 交给任意静态服务器（开发期 pnpm -C ../dounai dev）
 # 健康检查 GET /healthz（始终走明文口）
 ```
 
@@ -50,7 +49,7 @@ java -jar target/dounai-server.jar
 | `SSL_ENABLED` | `false` | 原生 TLS 开关 |
 | `SSL_KEY_STORE` / `SSL_KEY_STORE_PASSWORD` / `SSL_KEY_STORE_TYPE` | — | PKCS12 keystore；TLS 开启时必填 |
 | `HTTP_PORT` | `0` | TLS 开启时的明文辅助口；0 = 不挂 |
-| `DB_URL` / `DB_USER` / `DB_PASSWORD` | — | PostgreSQL |
+| `DB_URL` / `DB_USER` / `DB_PASSWORD` | — | MySQL 8+ |
 | `DB_POOL_SIZE` / `DB_POOL_MIN_IDLE` | `10` / `2` | 连接池 |
 | `ADMIN_PASSWORD` | 随机生成并打印 | 仅首次播种 |
 | `CALLER_KEY` | 随机生成并打印 | 仅首次播种 |
@@ -66,10 +65,10 @@ java -jar target/dounai-server.jar
 
 ```
 config/      配置绑定、启动引导（Bootstrap）、明文连接器（PlainHttpConfig）
-core/        Job 队列、转发编排（Forwarder）、上游客户端（ProviderClient）、会话/用量存储
-db/          迁移与 SQLite 一次性导入工具
+core/        转发编排、上游客户端（ProviderClient）、会话/用量存储
+db/          迁移（MySQL 基线）
 protocol/    OpenAI / Anthropic 协议解析与渲染
-web/         控制器、鉴权、CORS、静态资源、安全头、HTTPS 跳转
+web/         控制器、鉴权、CORS、HTTPS 跳转
 ```
 
 ## 豆奶人设
@@ -78,7 +77,6 @@ web/         控制器、鉴权、CORS、静态资源、安全头、HTTPS 跳转
 
 ## 数据库
 
-- 启动时自动建表（`db/Migrations`）；时间戳统一 `BIGINT`，`seq BIGSERIAL` 稳定排序
+- MySQL 8+；启动时自动建表（`db/Migrations` 基线迁移）；时间戳统一 `BIGINT`，`seq` 自增稳定排序
 - 启动时把遗留 `pending` Job 标记为 `dropped`（重启语义一致）
 - 敏感词词库与开关存放在 `settings` 表，操作台设置页可改，最多 5 秒生效
-- 旧 SQLite 数据用一次性工具导入：`mvn -Psqlite-import exec:java -Dexec.mainClass=io.github.cn3shy.dounai.db.SqliteImporter -Dexec.args="--sqlite <db> --pg-url <url> --pg-user <user> --pg-password <pwd>"`

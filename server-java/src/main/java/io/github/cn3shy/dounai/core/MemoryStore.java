@@ -35,12 +35,16 @@ public class MemoryStore {
             jdbc.update("DELETE FROM device_memory WHERE device_id = ?", deviceId);
             return;
         }
-        jdbc.update("""
-                INSERT INTO device_memory (device_id, profile, updated_at)
-                VALUES (?, ?, ?)
-                ON CONFLICT (device_id) DO UPDATE SET profile = excluded.profile,
-                                                     updated_at = excluded.updated_at
-                """, deviceId, value, System.currentTimeMillis());
+        boolean exists = jdbc.queryForObject("SELECT COUNT(*) FROM device_memory WHERE device_id = ?",
+                Integer.class, deviceId) > 0;
+        long now = System.currentTimeMillis();
+        if (exists) {
+            jdbc.update("UPDATE device_memory SET profile = ?, updated_at = ? WHERE device_id = ?",
+                    value, now, deviceId);
+        } else {
+            jdbc.update("INSERT INTO device_memory (device_id, profile, updated_at) VALUES (?, ?, ?)",
+                    deviceId, value, now);
+        }
     }
 
     public void clear(String deviceId) {
