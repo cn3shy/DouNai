@@ -1,0 +1,31 @@
+.env.example
+  s_806fd341003083::t_6de187de22ae0f 1-2,4,9,13-14,23-26,32-40,65,80-81
+server-java/src/main/java/io/github/cn3shy/dounai/config/DounaiProperties.java
+  s_806fd341003083::t_baedf2c9ac91cb 17-18,51-59
+server-java/src/main/java/io/github/cn3shy/dounai/core/ConversationStore.java
+  s_806fd341003083::t_c3f97ea85734b0 121,125-127
+server-java/src/main/java/io/github/cn3shy/dounai/core/MemoryStore.java
+  s_806fd341003083::t_8bb4b042b2436a 38-47
+server-java/src/main/java/io/github/cn3shy/dounai/web/DeviceIdentity.java
+  s_806fd341003083::t_b86f0e403ea8cc 28-29,33,38,40,46-53
+server-java/src/main/resources/application.yml
+  s_806fd341003083::t_a986466f64670c 14-15,22,55-60
+server-java/src/test/java/io/github/cn3shy/dounai/core/SearchServiceTest.java
+  s_806fd341003083::t_220264abf03703 20-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f73b97b977f297bd2dec849648325bbcd6d062c6",
+  "prompts": {},
+  "sessions": {
+    "s_806fd341003083": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39c86e71-49ed-4abb-a04a-1430bd4bbe68",
+        "model": "deepseek/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
