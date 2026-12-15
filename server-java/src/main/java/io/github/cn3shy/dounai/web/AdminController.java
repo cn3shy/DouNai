@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import io.github.cn3shy.dounai.config.DounaiProperties;
+import io.github.cn3shy.dounai.auth.ShyIdLoginService;
 import io.github.cn3shy.dounai.core.HttpUtil;
 import io.github.cn3shy.dounai.core.Json;
 import io.github.cn3shy.dounai.core.ModelPriceStore;
@@ -53,12 +54,14 @@ public class AdminController {
     private final ProviderStore providers;
     private final ProviderClient providerClient;
     private final SessionStore sessions;
+    private final ShyIdLoginService loginService;
     private final ModelPriceStore modelPrices;
     private final DounaiProperties properties;
 
     public AdminController(JdbcTemplate jdbc, SettingsService settings, ThreadStore threads,
                            ProviderStore providers, ProviderClient providerClient,
-                           SessionStore sessions, ModelPriceStore modelPrices,
+                           SessionStore sessions, ShyIdLoginService loginService,
+                           ModelPriceStore modelPrices,
                            DounaiProperties properties) {
         this.jdbc = jdbc;
         this.settings = settings;
@@ -66,6 +69,7 @@ public class AdminController {
         this.providers = providers;
         this.providerClient = providerClient;
         this.sessions = sessions;
+        this.loginService = loginService;
         this.modelPrices = modelPrices;
         this.properties = properties;
     }
@@ -101,6 +105,7 @@ public class AdminController {
     @PostMapping("/admin/api/logout")
     public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse response) {
         sessions.destroy(AdminAuthInterceptor.sessionToken(request));
+        loginService.destroy(AdminAuthInterceptor.shyIdSessionToken(request));
         String sameSite = properties.cookieSameSiteOrLax();
         var cookie = org.springframework.http.ResponseCookie.from(SessionStore.SESSION_COOKIE, "")
                 .path("/")

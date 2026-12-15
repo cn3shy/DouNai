@@ -73,7 +73,7 @@ public class ShyIdLoginService {
         return properties.enabled();
     }
 
-    /** 构造 ShyID 授权页跳转地址（scope = openid profile，带 PKCE 与 state/nonce）。 */
+    /** 构造 ShyID 授权页跳转地址（scope = openid profile:nickname profile:avatar app_roles，带 PKCE 与 state/nonce）。 */
     public String beginLogin() {
         requireEnabled();
         String state = randomToken(24);
@@ -88,7 +88,7 @@ public class ShyIdLoginService {
                 + "?response_type=code"
                 + "&client_id=" + enc(properties.clientId())
                 + "&redirect_uri=" + enc(properties.redirectUri())
-                + "&scope=" + enc("openid profile")
+                + "&scope=" + enc("openid profile:nickname profile:avatar app_roles")
                 + "&state=" + enc(state)
                 + "&nonce=" + enc(nonce)
                 + "&code_challenge=" + enc(challenge)
@@ -138,8 +138,9 @@ public class ShyIdLoginService {
         String email = firstNonBlank(
                 claimString(claims, "email"),
                 userinfo.path("email").asText(""));
+        String roles = appRoles(claims, userinfo);
 
-        ChatUserStore.ChatUser user = users.upsert(sub, username, nickname, avatar, email);
+        ChatUserStore.ChatUser user = users.upsert(sub, username, nickname, avatar, email, roles);
         String sessionToken = createSession(sub);
         return new LoginResult(sessionToken, user);
     }
@@ -277,6 +278,25 @@ public class ShyIdLoginService {
             log.warn("[shyid] userinfo fetch error: {}", exception.getMessage());
             throw new IllegalStateException("获取 ShyID 用户资料失败，请稍后再试");
         }
+    }
+
+    private static String appRoles(JWTClaimsSet claims, JsonNode userinfo) {
+        java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
+        Object claim = claims.getClaim("app_roles");
+        if (claim instanceof java.util.List<?> values) {
+            for (Object value : values) {
+                String role = value == null ? "" : String.valueOf(value).trim().toUpperCase();
+                if (!role.isBlank()) roles.add(role);
+            }
+        }
+        JsonNode node = userinfo.path("app_roles");
+        if (node.isArray()) {
+            node.forEach(item -> {
+                String role = item.asText("").trim().toUpperCase();
+                if (!role.isBlank()) roles.add(role);
+            });
+        }
+        return roles.isEmpty() ? "USER" : String.join(",", roles);
     }
 
     private void requireEnabled() {

@@ -3,9 +3,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Lightbox from '../shared/Lightbox.vue';
 import Message from './Message.vue';
 import { MAX_RETRIES } from '../../store';
+import type { CurrentUser } from '../../api';
 import type { ChatMessage } from '../../types';
 
-const props = defineProps<{ messages: ChatMessage[]; streaming: boolean }>();
+const props = defineProps<{ messages: ChatMessage[]; streaming: boolean; sender: CurrentUser | null }>();
 
 const emit = defineEmits<{
   regenerate: [];
@@ -104,6 +105,7 @@ defineExpose({ scrollToBottom });
         :is-last-assistant="index === messages.length - 1 && message.role === 'assistant'"
         :is-streaming="streaming && index === messages.length - 1 && message.role === 'assistant' && !message.error"
         :retry-blocked="retryBlocked"
+        :sender="sender"
         @regenerate="emit('regenerate')"
         @open-image="openImage"
       />

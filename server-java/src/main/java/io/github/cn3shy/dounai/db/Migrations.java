@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class Migrations {
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
@@ -239,6 +239,12 @@ public class Migrations {
               bound_at  BIGINT NOT NULL,
               PRIMARY KEY (device_id)
             ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+            """,
+
+            // v3：保存 ShyID 应用内身份，用于 DouNai 后场免密码访问。
+            """
+            ALTER TABLE chat_users
+              ADD COLUMN shyid_roles VARCHAR(255) NOT NULL DEFAULT 'USER';
             """,
     };
 }

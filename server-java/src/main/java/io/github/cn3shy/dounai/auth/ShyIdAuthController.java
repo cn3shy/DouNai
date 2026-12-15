@@ -2,6 +2,8 @@ package io.github.cn3shy.dounai.auth;
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 
@@ -67,8 +69,9 @@ public class ShyIdAuthController {
             response.setHeader("Cache-Control", "no-store");
             response.sendRedirect("/");
         } catch (Exception exception) {
-            HttpUtil.writeJson(response, 400, Map.of("error",
-                    exception.getMessage() == null ? "登录失败" : exception.getMessage()));
+            String message = exception.getMessage() == null ? "登录失败" : exception.getMessage();
+            response.setHeader("Cache-Control", "no-store");
+            response.sendRedirect("/?auth_error=" + URLEncoder.encode(message, StandardCharsets.UTF_8));
         }
     }
 

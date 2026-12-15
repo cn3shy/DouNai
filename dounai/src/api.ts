@@ -273,6 +273,8 @@ export interface CurrentUser {
   username: string;
   nickname: string;
   avatarUrl: string;
+  roles: string[];
+  isAdmin: boolean;
 }
 
 /** 当前 ShyID 登录用户；未登录（401）返回 null。 */
@@ -287,6 +289,10 @@ export async function fetchCurrentUser(): Promise<CurrentUser | null> {
       username: typeof body.username === 'string' ? body.username : '',
       nickname: typeof body.nickname === 'string' && body.nickname !== '' ? body.nickname : body.username,
       avatarUrl: typeof body.avatarUrl === 'string' ? body.avatarUrl : '',
+      roles: Array.isArray(body.roles)
+        ? body.roles.filter((role): role is string => typeof role === 'string' && role !== '')
+        : ['USER'],
+      isAdmin: body.isAdmin === true,
     };
   } catch {
     return null;

@@ -4,6 +4,7 @@ import BrandMark from '../shared/BrandMark.vue';
 import AppIcon from '../shared/AppIcon.vue';
 import { copyText } from '../../clipboard';
 import { renderMarkdown } from '../../markdown';
+import type { CurrentUser } from '../../api';
 import type { ChatMessage } from '../../types';
 
 const props = defineProps<{
@@ -11,6 +12,7 @@ const props = defineProps<{
   isLastAssistant: boolean;
   isStreaming: boolean;
   retryBlocked?: boolean;
+  sender: CurrentUser | null;
 }>();
 
 const emit = defineEmits<{
@@ -48,6 +50,11 @@ async function onBubbleClick(event: MouseEvent): Promise<void> {
   <article class="dn-msg" :class="message.role">
     <template v-if="message.role === 'user'">
       <div class="dn-msg-ticket">
+        <div class="dn-msg-sign dn-msg-sign--user">
+          <img v-if="sender?.avatarUrl" :src="sender.avatarUrl" alt="" referrerpolicy="no-referrer" />
+          <span v-else>{{ (sender?.nickname || sender?.username || '你').slice(0, 1) }}</span>
+          <span class="dn-msg-user-name">{{ sender?.nickname || sender?.username || '你' }}</span>
+        </div>
         <div v-if="message.images?.length" class="dn-msg-images">
           <button
             v-for="(src, index) in message.images"
@@ -118,3 +125,32 @@ async function onBubbleClick(event: MouseEvent): Promise<void> {
     </template>
   </article>
 </template>
+
+<style scoped>
+.dn-msg-sign--user {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 7px;
+}
+
+.dn-msg-sign--user img,
+.dn-msg-sign--user span:first-child {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--dn-accent, #d9557e);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.dn-msg-user-name {
+  color: var(--dn-muted, #6b7280);
+  font-size: 12px;
+  font-weight: 600;
+}
+</style>

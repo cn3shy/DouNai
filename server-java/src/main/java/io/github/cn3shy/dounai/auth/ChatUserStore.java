@@ -13,7 +13,16 @@ import org.springframework.stereotype.Service;
 @Service
 public class ChatUserStore {
 
-    public record ChatUser(String sub, String username, String nickname, String avatarUrl) {
+    public record ChatUser(String sub, String username, String nickname, String avatarUrl,
+                           String roles) {
+        public boolean isAdmin() {
+            if (roles == null || roles.isBlank()) return false;
+            for (String role : roles.split(",")) {
+                String value = role.trim().toUpperCase();
+                if ("OWNER".equals(value) || "ADMIN".equals(value)) return true;
+            }
+            return false;
+        }
     }
 
     private final JdbcTemplate jdbc;
@@ -22,32 +31,36 @@ public class ChatUserStore {
         this.jdbc = jdbc;
     }
 
-    public ChatUser upsert(String sub, String username, String nickname, String avatarUrl, String email) {
+    public ChatUser upsert(String sub, String username, String nickname, String avatarUrl,
+                           String email, String roles) {
         long now = System.currentTimeMillis();
+        String normalizedRoles = roles == null || roles.isBlank() ? "USER" : roles;
         jdbc.update("""
-                INSERT INTO chat_users (sub, username, nickname, avatar_url, email, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO chat_users (sub, username, nickname, avatar_url, email, shyid_roles, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE
                   username = VALUES(username),
                   nickname = VALUES(nickname),
                   avatar_url = VALUES(avatar_url),
                   email = VALUES(email),
+                  shyid_roles = VALUES(shyid_roles),
                   updated_at = VALUES(updated_at)
                 """, sub, nullToEmpty(username), nullToEmpty(nickname), nullToEmpty(avatarUrl),
-                nullToEmpty(email), now, now);
+                nullToEmpty(email), normalizedRoles, now, now);
         return findBySub(sub);
     }
 
     public ChatUser findBySub(String sub) {
         var rows = jdbc.queryForList(
-                "SELECT sub, username, nickname, avatar_url FROM chat_users WHERE sub = ?", sub);
+                "SELECT sub, username, nickname, avatar_url, shyid_roles FROM chat_users WHERE sub = ?", sub);
         if (rows.isEmpty()) return null;
         Map<String, Object> row = rows.get(0);
         return new ChatUser(
                 String.valueOf(row.get("sub")),
                 String.valueOf(row.getOrDefault("username", "")),
                 String.valueOf(row.getOrDefault("nickname", "")),
-                String.valueOf(row.getOrDefault("avatar_url", "")));
+                String.valueOf(row.getOrDefault("avatar_url", "")),
+                String.valueOf(row.getOrDefault("shyid_roles", "USER")));
     }
 
     /**
