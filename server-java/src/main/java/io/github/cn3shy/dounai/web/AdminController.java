@@ -75,33 +75,13 @@ public class AdminController {
     }
 
     // ---- 登录 ----
+    // 管理端不再提供密码登录：统一走 /api/auth/login?redirect=/admin（ShyID app_roles=Admin 才放行）。
 
-    @PostMapping("/admin/api/login")
-    public ResponseEntity<?> login(@RequestBody(required = false) byte[] rawBody,
-                                   HttpServletRequest request, HttpServletResponse response) {
-        String ip = HttpUtil.clientIp(request);
-        if (sessions.isLocked(ip)) return ResponseEntity.status(429).body(Map.of("error", "too_many_attempts"));
-
-        JsonNode body = Json.tryParse(Json.utf8(rawBody));
-        String password = body != null && body.path("password").isTextual() ? body.path("password").asText() : "";
-        if (!settings.verifyAdminPassword(password)) {
-            sessions.registerFailure(ip);
-            return ResponseEntity.status(401).body(Map.of("error", "invalid_password"));
-        }
-        sessions.resetFailures(ip);
-        String token = sessions.create();
-        String sameSite = properties.cookieSameSiteOrLax();
-        var cookie = org.springframework.http.ResponseCookie.from(SessionStore.SESSION_COOKIE, token)
-                .path("/")
-                .httpOnly(true)
-                .sameSite(sameSite)
-                .maxAge(java.time.Duration.ofDays(7))
-                .secure(HttpUtil.isHttps(request) || "None".equals(sameSite))
-                .build();
-        response.addHeader(org.springframework.http.HttpHeaders.SET_COOKIE, cookie.toString());
-        return ResponseEntity.ok(Map.of("ok", true));
+    @GetMapping("/admin/api/login")
+    public void loginRedirect(jakarta.servlet.http.HttpServletResponse response) throws IOException {
+        response.setHeader("Cache-Control", "no-store");
+        response.sendRedirect("/api/auth/login?redirect=/admin");
     }
-
     @PostMapping("/admin/api/logout")
     public ResponseEntity<?> logout(HttpServletRequest request, HttpServletResponse response) {
         sessions.destroy(AdminAuthInterceptor.sessionToken(request));
@@ -552,18 +532,6 @@ public class AdminController {
             newTimeout = String.valueOf((long) Math.floor(node.asDouble()));
         }
 
-        String newPassword = null;
-        if (body.has("adminPassword")) {
-            JsonNode node = body.get("adminPassword");
-            if (node == null || !node.isTextual() || node.asText().length() < 6) {
-                return ResponseEntity.status(400).body(Map.of("error", "password_too_short"));
-            }
-            String current = body.path("currentPassword").isTextual() ? body.path("currentPassword").asText() : "";
-            if (!settings.verifyAdminPassword(current)) {
-                return ResponseEntity.status(403).body(Map.of("error", "wrong_current_password"));
-            }
-            newPassword = node.asText();
-        }
 
         String newDefaultProvider = null;
         if (body.has("defaultProviderId")) {
@@ -649,7 +617,6 @@ public class AdminController {
         }
 
         if (newTimeout != null) settings.setSetting(SettingsService.DEFAULT_TIMEOUT_MS, newTimeout);
-        if (newPassword != null) settings.setAdminPassword(newPassword);
         if (newDefaultProvider != null) settings.setDefaultProviderId(newDefaultProvider);
         if (newRateLimit != null) settings.setPageRateLimit(newRateLimit);
         if (newSensitiveWords != null) settings.setSensitiveWordsText(newSensitiveWords);
@@ -888,3 +855,5 @@ public class AdminController {
         return OpenAiProtocol.lastUserImages(body);
     }
 }
+
+

@@ -45,10 +45,10 @@ public class ShyIdLoginService {
     private static final Duration STATE_TTL = Duration.ofMinutes(10);
     private static final Duration SESSION_TTL = Duration.ofDays(7);
 
-    public record LoginResult(String sessionToken, ChatUserStore.ChatUser user) {
+    public record LoginResult(String sessionToken, ChatUserStore.ChatUser user, String redirectTo) {
     }
 
-    private record PendingLogin(String codeVerifier, String nonce, long expiresAt) {
+    private record PendingLogin(String codeVerifier, String nonce, String redirectTo, long expiresAt) {
     }
 
     private record SessionEntry(String sub, long expiresAt) {
@@ -75,12 +75,18 @@ public class ShyIdLoginService {
 
     /** 构造 ShyID 授权页跳转地址（scope = openid profile:nickname profile:avatar app_roles，带 PKCE 与 state/nonce）。 */
     public String beginLogin() {
+        return beginLogin(null);
+    }
+
+    /** redirectTarget：登录成功后回到站内地址（如 /admin），必须是站内相对路径。 */
+    public String beginLogin(String redirectTarget) {
         requireEnabled();
         String state = randomToken(24);
         String nonce = randomToken(24);
         String verifier = randomToken(48);
         String challenge = base64Url(sha256(verifier.getBytes(StandardCharsets.US_ASCII)));
-        states.put(state, new PendingLogin(verifier, nonce, System.currentTimeMillis() + STATE_TTL.toMillis()));
+        states.put(state, new PendingLogin(verifier, nonce, safeRedirect(redirectTarget),
+                System.currentTimeMillis() + STATE_TTL.toMillis()));
         purgeStates();
 
         String authorize = properties.issuerNormalized() + "/oauth2/authorize";
@@ -142,7 +148,7 @@ public class ShyIdLoginService {
 
         ChatUserStore.ChatUser user = users.upsert(sub, username, nickname, avatar, email, roles);
         String sessionToken = createSession(sub);
-        return new LoginResult(sessionToken, user);
+        return new LoginResult(sessionToken, user, pending.redirectTo());
     }
 
     public String createSession(String sub) {
@@ -336,6 +342,14 @@ public class ShyIdLoginService {
         }
     }
 
+    /** 仅允许站内相对路径，防止开放重定向。 */
+    private static String safeRedirect(String target) {
+        if (target == null || target.isBlank()) return "";
+        String value = target.trim();
+        if (value.startsWith("//") || !value.matches("^/[A-Za-z0-9/_\\.\\-?=&%]*$")) return "";
+        return value;
+    }
+
     private static String enc(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
@@ -353,3 +367,5 @@ public class ShyIdLoginService {
         return "";
     }
 }
+
+

@@ -11,14 +11,11 @@ const sensitiveWords = ref(state.settings?.sensitiveWords ?? '');
 const sensitiveEnabled = ref(state.settings?.sensitiveFilterEnabled ?? true);
 const memoryEnabled = ref(state.settings?.memoryEnabled ?? true);
 
-const currentPassword = ref('');
-const newPassword = ref('');
 const busy = ref(false);
 
 const basicMsg = ref('');
 const sensitiveMsg = ref('');
 const memoryMsg = ref('');
-const passwordMsg = ref('');
 
 const providerOptions = computed(() => state.providers);
 
@@ -54,20 +51,6 @@ async function saveMemory(): Promise<void> {
   busy.value = false;
 }
 
-async function savePassword(): Promise<void> {
-  busy.value = true;
-  passwordMsg.value = '';
-  const result = await updateSettings({
-    adminPassword: newPassword.value,
-    currentPassword: currentPassword.value,
-  });
-  passwordMsg.value = result.ok ? '密码已更新' : (result.error ?? '保存失败');
-  if (result.ok) {
-    currentPassword.value = '';
-    newPassword.value = '';
-  }
-  busy.value = false;
-}
 </script>
 
 <template>
@@ -147,29 +130,8 @@ async function savePassword(): Promise<void> {
     <p class="dn-settings-note">开启后每轮对话会多一次小模型调用（输出上限 400 token）用于更新画像；关闭后不再注入也不再更新。</p>
   </section>
 
-  <section id="dn-section-password" class="dn-settings-section dn-panel">
-    <h2>修改管理员密码</h2>
-    <div class="dn-form-grid">
-      <label class="dn-field">
-        <span>当前密码</span>
-        <input v-model="currentPassword" type="password" autocomplete="current-password" />
-      </label>
-      <label class="dn-field">
-        <span>新密码</span>
-        <input v-model="newPassword" type="password" autocomplete="new-password" />
-      </label>
-    </div>
-
-    <div class="dn-settings-actions">
-      <button
-        class="dn-btn dn-btn--primary dn-btn--sm"
-        type="button"
-        :disabled="busy || newPassword === ''"
-        @click="savePassword"
-      >
-        更新密码
-      </button>
-    </div>
-    <p v-if="passwordMsg !== ''" class="dn-settings-msg">{{ passwordMsg }}</p>
-  </section>
 </template>
+
+
+
+

@@ -47,22 +47,6 @@ export async function bootstrap(): Promise<void> {
   }
 }
 
-export async function login(password: string): Promise<void> {
-  state.loginError = '';
-  try {
-    await api.login(password);
-    state.authed = true;
-    await Promise.all([refreshThreads(), refreshSettings(), refreshProviders()]);
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 429) {
-      state.loginError = '尝试次数过多，请 1 分钟后再试';
-    } else if (err instanceof ApiError && err.status === 401) {
-      state.loginError = '密码错误';
-    } else {
-      state.loginError = '连接失败，请检查服务是否在运行';
-    }
-  }
-}
 
 export async function logout(): Promise<void> {
   try {
@@ -234,8 +218,6 @@ export async function updateSettings(patch: {
   defaultTimeoutMs?: number;
   defaultProviderId?: string;
   pageRateLimit?: number;
-  adminPassword?: string;
-  currentPassword?: string;
   sensitiveWords?: string;
   sensitiveFilterEnabled?: boolean;
   memoryEnabled?: boolean;
@@ -290,5 +272,7 @@ export async function testProvider(
 
 function handleSessionExpired(): void {
   state.authed = false;
-  state.loginError = '会话已过期，请重新登录';
+  state.loginError = '会话已过期，请重新用 ShyID 登录';
 }
+
+

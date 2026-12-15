@@ -1,26 +1,16 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted } from 'vue';
 import BrandMark from '../../src/components/shared/BrandMark.vue';
-import { login, state } from '../store';
 
-const password = ref('');
-const submitting = ref(false);
-const input = ref<HTMLInputElement | null>(null);
-
-async function submit(): Promise<void> {
-  if (password.value === '' || submitting.value) return;
-  submitting.value = true;
-  await login(password.value);
-  submitting.value = false;
-  if (!state.authed) password.value = '';
-}
-
-onMounted(() => input.value?.focus());
+onMounted(() => {
+  // 后台无密码登录：直接进 ShyID 授权流程，成功后由 app_roles=Admin 放行。
+  window.location.href = '/api/auth/login?redirect=/admin';
+});
 </script>
 
 <template>
   <div class="dn-login">
-    <form class="dn-login-card" @submit.prevent="submit">
+    <form class="dn-login-card" @submit.prevent>
       <div class="dn-login-head">
         <BrandMark :size="44" />
         <div>
@@ -29,22 +19,28 @@ onMounted(() => input.value?.focus());
         </div>
       </div>
 
-      <p class="dn-login-title">输入管理员密码</p>
+      <p class="dn-login-title">正在跳转 ShyID 登录…</p>
+      <p class="dn-login-hint">需要 app_roles 含 Admin 的 ShyID 账号；普通用户仅可使用前台聊天。</p>
 
       <div class="dn-login-form">
-        <input
-          ref="input"
-          v-model="password"
-          type="password"
-          placeholder="管理员密码"
-          autocomplete="current-password"
-          aria-label="管理员密码"
-        />
-        <p v-if="state.loginError" class="dn-login-error" role="alert">{{ state.loginError }}</p>
-        <button class="dn-btn dn-btn--primary dn-btn--block" type="submit" :disabled="submitting || password === ''">
-          {{ submitting ? '进入中…' : '进入' }}
-        </button>
+        <button class="dn-btn dn-btn--primary dn-btn--block" type="submit">如果未跳转，点这里登录</button>
+        <a class="dn-login-alt" href="/api/auth/login?redirect=/admin">手动进入登录</a>
       </div>
     </form>
   </div>
 </template>
+
+<style scoped>
+.dn-login-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  opacity: 0.7;
+}
+.dn-login-alt {
+  display: block;
+  margin-top: 10px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.7;
+}
+</style>

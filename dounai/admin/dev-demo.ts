@@ -460,7 +460,7 @@ export function installDemo(): void {
       if (method === 'PATCH') {
         const target = settingsState as unknown as Record<string, unknown>;
         for (const [key, value] of Object.entries(body)) {
-          if (key !== 'adminPassword' && key !== 'currentPassword') target[key] = value;
+          target[key] = value;
         }
       }
       return json({ ...settingsState, ok: true });
@@ -497,3 +497,4 @@ function bodyOf(init: RequestInit | undefined): Record<string, unknown> {
     return {};
   }
 }
+

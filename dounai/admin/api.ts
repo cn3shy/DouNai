@@ -48,7 +48,7 @@ async function req<T>(path: string, opts: { method?: string; body?: unknown } = 
     /* 空响应体 */
   }
   // 登录失败与启动探测（me）的 401 由调用方处理，不能当成会话过期。
-  if (res.status === 401 && path !== '/admin/api/login' && path !== '/admin/api/me') {
+  if (res.status === 401 && path !== '/admin/api/me') {
     unauthorizedHandler?.();
   }
   if (!res.ok) throw new ApiError(res.status, body);
@@ -56,7 +56,6 @@ async function req<T>(path: string, opts: { method?: string; body?: unknown } = 
 }
 
 export const api = {
-  login: (password: string) => req<{ ok: boolean }>('/admin/api/login', { method: 'POST', body: { password } }),
   logout: () => req<{ ok: boolean }>('/admin/api/logout', { method: 'POST', body: {} }),
   me: () => req<{ ok: boolean }>('/admin/api/me'),
 
@@ -123,8 +122,6 @@ export const api = {
     defaultTimeoutMs?: number;
     defaultProviderId?: string;
     pageRateLimit?: number;
-    adminPassword?: string;
-    currentPassword?: string;
     sensitiveWords?: string;
     sensitiveFilterEnabled?: boolean;
     memoryEnabled?: boolean;
@@ -146,3 +143,6 @@ export const api = {
       body: {},
     }),
 };
+
+
+

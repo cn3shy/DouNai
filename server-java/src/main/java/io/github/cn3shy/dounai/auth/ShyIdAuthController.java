@@ -37,15 +37,16 @@ public class ShyIdAuthController {
         this.properties = properties;
     }
 
-    /** 跳转 ShyID 授权页。 */
+    /** 跳转 ShyID 授权页。redirectTarget 为登录后回跳的站内相对路径（如 /admin）。 */
     @GetMapping("/api/auth/login")
-    public void login(HttpServletResponse response) throws IOException {
+    public void login(@RequestParam(value = "redirect", required = false) String redirectTarget,
+                      HttpServletResponse response) throws IOException {
         if (!loginService.enabled()) {
             HttpUtil.writeJson(response, 400, Map.of("error", "ShyID 登录未配置"));
             return;
         }
         response.setHeader("Cache-Control", "no-store");
-        response.sendRedirect(loginService.beginLogin());
+        response.sendRedirect(loginService.beginLogin(redirectTarget));
     }
 
     /** ShyID 授权回调：换 token、登记用户、迁移匿名历史、种会话 Cookie。 */
@@ -67,7 +68,8 @@ public class ShyIdAuthController {
             }
             response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie(result.sessionToken()).toString());
             response.setHeader("Cache-Control", "no-store");
-            response.sendRedirect("/");
+            response.sendRedirect(result.redirectTo() == null || result.redirectTo().isBlank()
+                    ? "/" : result.redirectTo());
         } catch (Exception exception) {
             String message = exception.getMessage() == null ? "登录失败" : exception.getMessage();
             response.setHeader("Cache-Control", "no-store");
@@ -127,3 +129,4 @@ public class ShyIdAuthController {
         return builder.secure(secure).build();
     }
 }
+
