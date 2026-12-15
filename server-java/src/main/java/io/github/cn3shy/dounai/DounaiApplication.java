@@ -6,10 +6,11 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
+import io.github.cn3shy.dounai.auth.ShyIdProperties;
 import io.github.cn3shy.dounai.config.DounaiProperties;
 
 @SpringBootApplication
-@EnableConfigurationProperties(DounaiProperties.class)
+@EnableConfigurationProperties({DounaiProperties.class, ShyIdProperties.class})
 @EnableScheduling
 @MapperScan("io.github.cn3shy.dounai.mapper")
 public class DounaiApplication {

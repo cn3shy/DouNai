@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class Migrations {
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     private final DataSource dataSource;
     private final JdbcTemplate jdbc;
@@ -215,6 +215,28 @@ public class Migrations {
               device_id  VARCHAR(64) NOT NULL,
               profile    LONGTEXT NOT NULL,
               updated_at BIGINT NOT NULL,
+              PRIMARY KEY (device_id)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+            """,
+
+            // v2：ShyID 登录接入。chat_users 以 ShyID sub（guid）为主键，
+            // 会话 / 记忆的 device_id 列在登录后统一改写为 sub 做归属。
+            """
+            CREATE TABLE IF NOT EXISTS chat_users (
+              sub        VARCHAR(64) NOT NULL,
+              username   VARCHAR(64) NOT NULL DEFAULT '',
+              nickname   VARCHAR(64) NOT NULL DEFAULT '',
+              avatar_url VARCHAR(512) NOT NULL DEFAULT '',
+              email      VARCHAR(255) NOT NULL DEFAULT '',
+              created_at BIGINT NOT NULL,
+              updated_at BIGINT NOT NULL,
+              PRIMARY KEY (sub)
+            ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+            CREATE TABLE IF NOT EXISTS chat_device_bindings (
+              device_id VARCHAR(64) NOT NULL,
+              sub       VARCHAR(64) NOT NULL,
+              bound_at  BIGINT NOT NULL,
               PRIMARY KEY (device_id)
             ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
             """,

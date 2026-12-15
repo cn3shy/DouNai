@@ -265,3 +265,45 @@ export async function importConversations(
   }));
   return typeof body.imported === 'number' ? body.imported : 0;
 }
+
+// ---------------------------------------------------------------- ShyID 登录
+
+export interface CurrentUser {
+  sub: string;
+  username: string;
+  nickname: string;
+  avatarUrl: string;
+}
+
+/** 当前 ShyID 登录用户；未登录（401）返回 null。 */
+export async function fetchCurrentUser(): Promise<CurrentUser | null> {
+  try {
+    const response = await fetch(`${API_BASE}/api/auth/me`, { credentials: 'include' });
+    if (!response.ok) return null;
+    const body = (await response.json()) as Partial<CurrentUser>;
+    if (typeof body.sub !== 'string' || body.sub === '') return null;
+    return {
+      sub: body.sub,
+      username: typeof body.username === 'string' ? body.username : '',
+      nickname: typeof body.nickname === 'string' && body.nickname !== '' ? body.nickname : body.username,
+      avatarUrl: typeof body.avatarUrl === 'string' ? body.avatarUrl : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 跳转 ShyID 登录（服务端 302 到授权页）。 */
+export function loginRedirect(): void {
+  window.location.href = `${API_BASE}/api/auth/login`;
+}
+
+/** 退出登录后回到首页（后端会清掉会话 Cookie）。 */
+export async function logout(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+  } catch {
+    /* 忽略网络错误，仍然刷新页面 */
+  }
+  window.location.reload();
+}

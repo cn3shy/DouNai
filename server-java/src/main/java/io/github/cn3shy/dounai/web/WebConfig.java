@@ -1,5 +1,6 @@
 package io.github.cn3shy.dounai.web;
 
+import io.github.cn3shy.dounai.auth.ChatAuthInterceptor;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -17,13 +18,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
     private final AdminAuthInterceptor adminAuthInterceptor;
-
+    private final ChatAuthInterceptor chatAuthInterceptor;
     /** 逗号分隔的前端来源白名单；留空时退化为「任意来源但不带凭证」。 */
     @Value("${dounai.cors.allowed-origins:}")
     private String corsAllowedOrigins;
 
-    public WebConfig(AdminAuthInterceptor adminAuthInterceptor) {
+    public WebConfig(AdminAuthInterceptor adminAuthInterceptor, ChatAuthInterceptor chatAuthInterceptor) {
         this.adminAuthInterceptor = adminAuthInterceptor;
+        this.chatAuthInterceptor = chatAuthInterceptor;
     }
 
     @Bean
@@ -65,5 +67,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(adminAuthInterceptor)
                 .addPathPatterns("/admin/api/**")
                 .excludePathPatterns("/admin/api/login");
+        registry.addInterceptor(chatAuthInterceptor)
+                .addPathPatterns("/api/chat", "/api/conversations", "/api/conversations/**");
     }
 }

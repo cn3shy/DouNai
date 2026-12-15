@@ -38,6 +38,17 @@
 - **长期记忆**：每轮回复后异步压缩用户画像，跨会话注入 system prompt（按匿名设备隔离，可开关）
 - **联网搜索**：接入自托管 SearXNG 时，模型可调用 `web_search` 工具回填搜索结果（可选功能）
 
+## ShyID 登录（未登录禁止聊天）
+
+豆奶聊天页已接入 ShyID 统一身份：未登录访客不能发起对话。
+
+- 登录流程：`/api/auth/login` → ShyID 授权页（授权码 + PKCE）→ `/api/auth/callback` 建立会话
+- 强制登录：`/api/chat`、`/api/conversations` 全部校验会话 Cookie，未登录返回 401
+- 用户隔离：会话与长期记忆按 ShyID 用户 ID（guid）隔离；首次登录自动把旧匿名设备的历史迁移到该用户名下
+- 网关 `/v1/**` 不受登录墙影响（仍按 `CALLER_KEY` 鉴权）
+
+配置见 `.env.example` 的 `SHYID_*` 段：在 ShyID 开发者工作台为 Dounai 创建 WEB 客户端，
+redirect_uri 填 `https://<豆奶域名>/api/auth/callback`，scope 勾选 `openid` + `profile`。
 ## 目录
 
 ```

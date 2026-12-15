@@ -23,10 +23,14 @@ import {
   toggleShelf,
   toggleWebSearch,
 } from './store';
+import { fetchCurrentUser, loginRedirect, type CurrentUser } from './api';
 import { useTheme } from './utils/theme';
 import type { PendingImage } from './types';
 
 const { theme, cycleTheme } = useTheme();
+
+/** ShyID 登录用户；null = 未登录（onMounted 里会跳转登录）。 */
+const user = ref<CurrentUser | null>(null);
 
 const mobile = ref(window.matchMedia('(max-width: 860px)').matches);
 const mobileShelfOpen = ref(false);
@@ -85,7 +89,14 @@ function onFill(text: string): void {
   composer.value?.fill(text);
 }
 
-onMounted(() => {
+onMounted(async () => {
+  const current = await fetchCurrentUser();
+  if (current === null) {
+    // 未登录不准聊天：整页跳 ShyID 授权页
+    loginRedirect();
+    return;
+  }
+  user.value = current;
   mediaQuery = window.matchMedia('(max-width: 860px)');
   syncMobile();
   mediaQuery.addEventListener('change', syncMobile);
@@ -131,6 +142,7 @@ onBeforeUnmount(() => {
         :theme="theme"
         :at-bottom="atBottom"
         :has-messages="hasMessages"
+        :user="user"
         @select-model="selectModel"
         @toggle-theme="cycleTheme"
         @scroll-to-bottom="onScrollToBottom"
