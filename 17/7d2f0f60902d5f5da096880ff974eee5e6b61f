@@ -1,0 +1,19 @@
+server-java/src/main/resources/application.yml
+  s_37ea91590e74df::t_7b74ddcccba0ef 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "177d2f0f60902d5f5da096880ff974eee5e6b61f",
+  "prompts": {},
+  "sessions": {
+    "s_37ea91590e74df": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ca7-4918-74e3-a380-7a4c6ddc5926",
+        "model": "deepseek-pansofthk/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
