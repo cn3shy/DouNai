@@ -68,8 +68,14 @@ public class ShyIdAuthController {
             }
             response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie(result.sessionToken()).toString());
             response.setHeader("Cache-Control", "no-store");
-            response.sendRedirect(result.redirectTo() == null || result.redirectTo().isBlank()
-                    ? "/" : result.redirectTo());
+            String redirectTarget = result.redirectTo() == null || result.redirectTo().isBlank()
+                    ? "/" : result.redirectTo();
+            String redirectPath = URI.create(redirectTarget).getPath();
+            boolean adminRedirect = redirectPath.equals("/admin") || redirectPath.startsWith("/admin/");
+            if (adminRedirect && !result.user().isAdmin()) {
+                redirectTarget = "/?admin_denied=1";
+            }
+            response.sendRedirect(redirectTarget);
         } catch (Exception exception) {
             String message = exception.getMessage() == null ? "登录失败" : exception.getMessage();
             response.setHeader("Cache-Control", "no-store");

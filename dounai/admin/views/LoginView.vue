@@ -3,7 +3,7 @@ import { onMounted } from 'vue';
 import BrandMark from '../../src/components/shared/BrandMark.vue';
 
 onMounted(() => {
-  // 后台无密码登录：直接进 ShyID 授权流程，成功后由 app_roles=Admin 放行。
+  // 后台无密码登录：直接进 ShyID 授权流程，成功后由 ShyID 身份 Admin 放行。
   window.location.href = '/api/auth/login?redirect=/admin';
 });
 </script>
@@ -20,7 +20,7 @@ onMounted(() => {
       </div>
 
       <p class="dn-login-title">正在跳转 ShyID 登录…</p>
-      <p class="dn-login-hint">需要 app_roles 含 Admin 的 ShyID 账号；普通用户仅可使用前台聊天。</p>
+      <p class="dn-login-hint">需要 ShyID 身份为 Admin 的账号；普通用户仅可使用前台聊天。</p>
 
       <div class="dn-login-form">
         <button class="dn-btn dn-btn--primary dn-btn--block" type="submit">如果未跳转，点这里登录</button>

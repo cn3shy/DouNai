@@ -75,7 +75,7 @@ public class AdminController {
     }
 
     // ---- 登录 ----
-    // 管理端不再提供密码登录：统一走 /api/auth/login?redirect=/admin（ShyID app_roles=Admin 才放行）。
+    // 管理端不再提供密码登录：统一走 /api/auth/login?redirect=/admin（ShyID role=Admin 才放行）。
 
     @GetMapping("/admin/api/login")
     public void loginRedirect(jakarta.servlet.http.HttpServletResponse response) throws IOException {

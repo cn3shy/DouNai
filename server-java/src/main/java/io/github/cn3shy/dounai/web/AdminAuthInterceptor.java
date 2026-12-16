@@ -12,7 +12,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * 豆奶操作台鉴权：只允许 ShyID 会话中 app_roles 含 Admin（或 Owner）的用户。
+ * 豆奶操作台鉴权：只允许 ShyID 会话身份为 Admin（兼容旧 Owner）的用户。
  * 旧的「管理员密码会话」已下线；User 只能使用前台聊天。
  */
 @Component

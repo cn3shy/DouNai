@@ -107,9 +107,18 @@ function goAdmin(): void {
 onMounted(async () => {
   const url = new URL(window.location.href);
   const authError = url.searchParams.get('auth_error');
+  let shouldCleanUrl = false;
   if (authError) {
     notify(authError, 'danger');
     url.searchParams.delete('auth_error');
+    shouldCleanUrl = true;
+  }
+  if (url.searchParams.get('admin_denied') === '1') {
+    notify('ShyID 身份不是 Admin，无法进入后场', 'danger');
+    url.searchParams.delete('admin_denied');
+    shouldCleanUrl = true;
+  }
+  if (shouldCleanUrl) {
     window.history.replaceState({}, '', url.pathname + url.search);
   }
 

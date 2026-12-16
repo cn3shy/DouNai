@@ -73,7 +73,7 @@ public class ShyIdLoginService {
         return properties.enabled();
     }
 
-    /** 构造 ShyID 授权页跳转地址（scope = openid profile:nickname profile:avatar app_roles，带 PKCE 与 state/nonce）。 */
+    /** 构造 ShyID 授权页跳转地址（scope = openid profile:nickname profile:avatar，带 PKCE 与 state/nonce）。 */
     public String beginLogin() {
         return beginLogin(null);
     }
@@ -94,7 +94,7 @@ public class ShyIdLoginService {
                 + "?response_type=code"
                 + "&client_id=" + enc(properties.clientId())
                 + "&redirect_uri=" + enc(properties.redirectUri())
-                + "&scope=" + enc("openid profile:nickname profile:avatar app_roles")
+                + "&scope=" + enc("openid profile:nickname profile:avatar")
                 + "&state=" + enc(state)
                 + "&nonce=" + enc(nonce)
                 + "&code_challenge=" + enc(challenge)
@@ -144,9 +144,9 @@ public class ShyIdLoginService {
         String email = firstNonBlank(
                 claimString(claims, "email"),
                 userinfo.path("email").asText(""));
-        String roles = appRoles(claims, userinfo);
+        String role = shyidRole(claims, userinfo);
 
-        ChatUserStore.ChatUser user = users.upsert(sub, username, nickname, avatar, email, roles);
+        ChatUserStore.ChatUser user = users.upsert(sub, username, nickname, avatar, email, role);
         String sessionToken = createSession(sub);
         return new LoginResult(sessionToken, user, pending.redirectTo());
     }
@@ -286,31 +286,11 @@ public class ShyIdLoginService {
         }
     }
 
-    private static String appRoles(JWTClaimsSet claims, JsonNode userinfo) {
-        java.util.LinkedHashSet<String> roles = new java.util.LinkedHashSet<>();
-        Object role = claims.getClaim("role");
-        if (role != null && !String.valueOf(role).isBlank()) {
-            roles.add(String.valueOf(role).trim().toUpperCase());
-        }
-        Object claim = claims.getClaim("app_roles");
-        if (claim instanceof java.util.List<?> values) {
-            for (Object value : values) {
-                String item = value == null ? "" : String.valueOf(value).trim().toUpperCase();
-                if (!item.isBlank()) roles.add(item);
-            }
-        }
-        String textRole = userinfo.path("role").asText("");
-        if (!textRole.isBlank()) {
-            roles.add(textRole.trim().toUpperCase());
-        }
-        JsonNode node = userinfo.path("app_roles");
-        if (node.isArray()) {
-            node.forEach(item -> {
-                String value = item.asText("").trim().toUpperCase();
-                if (!value.isBlank()) roles.add(value);
-            });
-        }
-        return roles.isEmpty() ? "USER" : String.join(",", roles);
+    private static String shyidRole(JWTClaimsSet claims, JsonNode userinfo) {
+        String role = firstNonBlank(
+                claimString(claims, "role"),
+                userinfo.path("role").asText(""));
+        return role.isBlank() ? "USER" : role.trim().toUpperCase();
     }
     private void requireEnabled() {
         if (!enabled()) {
