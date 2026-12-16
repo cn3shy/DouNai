@@ -1,0 +1,30 @@
+server-java/src/main/java/io/github/cn3shy/dounai/auth/ShyIdAuthController.java
+  s_242306c1bf6475::t_e3e94e3cfb05a3 71-78
+server-java/src/main/java/io/github/cn3shy/dounai/web/AdminController.java
+  s_242306c1bf6475::t_dccd8fe3565548 78
+dounai/admin/views/LoginView.vue
+  s_242306c1bf6475::t_e3e94e3cfb05a3 6,23
+dounai/src/App.vue
+  s_242306c1bf6475::t_e3e94e3cfb05a3 110,114-121
+server-java/src/main/java/io/github/cn3shy/dounai/auth/ShyIdLoginService.java
+  s_242306c1bf6475::t_12f85d0681ff5c 147,149,289
+  s_242306c1bf6475::t_e3e94e3cfb05a3 76,97,290-293
+server-java/src/main/java/io/github/cn3shy/dounai/web/AdminAuthInterceptor.java
+  s_242306c1bf6475::t_dccd8fe3565548 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "989a137425641c2471ee4c973c9478737989921f",
+  "prompts": {},
+  "sessions": {
+    "s_242306c1bf6475": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27c65-ab03-74c3-9d7d-8a5836de33e3",
+        "model": "deepseek-pansofthk/deepseek-flash"
+      },
+      "human_author": "ShyOvO <cn3shy@qq.com>"
+    }
+  }
+}
